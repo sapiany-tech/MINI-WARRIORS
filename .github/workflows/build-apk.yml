@@ -1,0 +1,280 @@
+name: Build Mini Warriors APK
+
+on:
+  push:
+    branches: [ main, master ]
+    tags: [ 'v*' ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+    inputs:
+      build_type:
+        description: 'Build type (debug or release)'
+        required: true
+        default: 'debug'
+        type: choice
+        options:
+          - debug
+          - release
+          - both
+      run_tests:
+        description: 'Run unit tests before building APK'
+        required: false
+        default: true
+        type: boolean
+      publish_release:
+        description: 'Publish APK to GitHub Releases'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  JAVA_VERSION: '17'
+  ANDROID_COMPILE_API_PRIMARY: 'android-37.0'
+  ANDROID_COMPILE_API_FALLBACK: 'android-36'
+  BUILD_TOOLS_PRIMARY: '37.0.0'
+  BUILD_TOOLS_FALLBACK: '36.0.0'
+
+jobs:
+  build-android:
+    name: Build & Verify APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: ${{ env.JAVA_VERSION }}
+
+      - name: Set up Android SDK & resolve API 37/36
+        id: android_sdk
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          mkdir -p "$SDK_ROOT/cmdline-tools"
+
+          # Locate or install latest command-line tools so API 37.0 / 36 packages resolve cleanly
+          if [ -x "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ]; then
+            SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          else
+            CMDLINE_URL="https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip"
+            TMP_ZIP="/tmp/cmdline-tools.zip"
+            TMP_DIR="/tmp/cmdline-tools-extract"
+            curl -fsSL "$CMDLINE_URL" -o "$TMP_ZIP"
+            rm -rf "$TMP_DIR"
+            unzip -q "$TMP_ZIP" -d "$TMP_DIR"
+            rm -rf "$SDK_ROOT/cmdline-tools/latest"
+            mv "$TMP_DIR/cmdline-tools" "$SDK_ROOT/cmdline-tools/latest"
+            rm -rf "$TMP_ZIP" "$TMP_DIR"
+            SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          fi
+
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "$SDK_ROOT/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
+
+          # Accept all licenses non-interactively
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null || true
+
+          # Update cmdline-tools and install platform-tools
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" "cmdline-tools;latest" "platform-tools" || true
+          SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null || true
+
+          # Query available remote SDK packages safely
+          AVAILABLE_LIST="$("$SDKMANAGER" --sdk_root="$SDK_ROOT" --list --include_obsolete 2>/dev/null || true)"
+          has_pkg() {
+            printf '%s\n' "$AVAILABLE_LIST" | grep -Fq "$1" >/dev/null 2>&1
+          }
+
+          RESOLVED_PLATFORM=""
+          if has_pkg "platforms;${ANDROID_COMPILE_API_PRIMARY}"; then
+            "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platforms;${ANDROID_COMPILE_API_PRIMARY}" && RESOLVED_PLATFORM="${ANDROID_COMPILE_API_PRIMARY}" || true
+          fi
+
+          if [ -z "$RESOLVED_PLATFORM" ] && has_pkg "platforms;android-37"; then
+            "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platforms;android-37" && RESOLVED_PLATFORM="android-37" || true
+          fi
+
+          # Always install API 36 as compatibility backup
+          if has_pkg "platforms;android-36.1"; then
+            "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platforms;android-36.1" || true
+          fi
+          if has_pkg "platforms;${ANDROID_COMPILE_API_FALLBACK}"; then
+            "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platforms;${ANDROID_COMPILE_API_FALLBACK}" || true
+            [ -z "$RESOLVED_PLATFORM" ] && RESOLVED_PLATFORM="${ANDROID_COMPILE_API_FALLBACK}"
+          fi
+
+          # Resolve compatible build-tools
+          if has_pkg "build-tools;${BUILD_TOOLS_PRIMARY}"; then
+            "$SDKMANAGER" --sdk_root="$SDK_ROOT" "build-tools;${BUILD_TOOLS_PRIMARY}" || true
+          fi
+          if has_pkg "build-tools;${BUILD_TOOLS_FALLBACK}"; then
+            "$SDKMANAGER" --sdk_root="$SDK_ROOT" "build-tools;${BUILD_TOOLS_FALLBACK}" || true
+          fi
+
+          echo "Installed platforms:"
+          ls -la "$SDK_ROOT/platforms" || true
+          echo "Installed build-tools:"
+          ls -la "$SDK_ROOT/build-tools" || true
+
+          # Verify whether API 37.0 is present locally; if not, adapt ONLY the CI runner checkout to API 36 safely
+          if [ -d "$SDK_ROOT/platforms/android-37.0" ] || [ -d "$SDK_ROOT/platforms/android-37" ]; then
+            echo "resolved_api=37" >> "$GITHUB_OUTPUT"
+            echo "Using Android API 37"
+          elif [ -d "$SDK_ROOT/platforms/android-36" ]; then
+            echo "resolved_api=36" >> "$GITHUB_OUTPUT"
+            echo "::warning::API 37 not available on this runner channel; adapting CI build to API 36"
+            python3 - <<'PY'
+          import re, pathlib
+          p = pathlib.Path("app/build.gradle.kts")
+          text = p.read_text(encoding="utf-8")
+          text = re.sub(r"compileSdk\s*\{\s*version\s*=\s*release\(37\)\s*\{\s*minorApiLevel\s*=\s*0\s*\}\s*\}", "compileSdk = 36", text)
+          text = re.sub(r"targetSdk\s*=\s*37", "targetSdk = 36", text)
+          p.write_text(text, encoding="utf-8")
+          PY
+          else
+            echo "::error::Neither Android API 37 nor API 36 could be installed."
+            exit 1
+          fi
+
+      - name: Prepare Gradle & environment files
+        shell: bash
+        run: |
+          set -euo pipefail
+          chmod +x gradlew
+          if [ ! -f .env ] && [ -f .env.example ]; then
+            cp .env.example .env
+          fi
+          # Remove any stale local.properties committed accidentally
+          rm -f local.properties
+
+      - name: Restore debug keystore
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -f debug.keystore ]; then
+            echo "debug.keystore already present"
+          elif [ -f debug.keystore.base64 ] && [ -s debug.keystore.base64 ]; then
+            tr -d '\r\n' < debug.keystore.base64 | base64 -d > debug.keystore
+            echo "Restored debug.keystore from debug.keystore.base64"
+          else
+            keytool -genkeypair -v \
+              -keystore debug.keystore \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+            echo "Generated fresh debug.keystore"
+          fi
+
+      - name: Set up Gradle cache
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
+
+      - name: Verify Gradle configuration & run unit tests
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.run_tests != false }}
+        shell: bash
+        run: |
+          ./gradlew :app:testDebugUnitTest --no-daemon --stacktrace
+
+      - name: Build Debug APK
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.build_type == 'debug' || inputs.build_type == 'both' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./gradlew :app:assembleDebug --no-daemon --stacktrace
+          mkdir -p dist
+          cp app/build/outputs/apk/debug/app-debug.apk dist/MiniWarriors-debug.apk
+          ls -lh dist/MiniWarriors-debug.apk
+
+      - name: Prepare Release Keystore (if GitHub Secrets are configured)
+        id: release_signing
+        if: ${{ github.event_name == 'workflow_dispatch' && (inputs.build_type == 'release' || inputs.build_type == 'both') || startsWith(github.ref, 'refs/tags/v') }}
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -n "${KEYSTORE_BASE64:-}" ] && [ -n "${STORE_PASSWORD:-}" ] && [ -n "${KEY_PASSWORD:-}" ]; then
+            echo "$KEYSTORE_BASE64" | tr -d '\r\n' | base64 -d > my-upload-key.jks
+            echo "has_signing=true" >> "$GITHUB_OUTPUT"
+            echo "KEYSTORE_PATH=${GITHUB_WORKSPACE}/my-upload-key.jks" >> "$GITHUB_ENV"
+          else
+            echo "has_signing=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Release secrets (KEYSTORE_BASE64, STORE_PASSWORD, KEY_PASSWORD) are not set. Skipping signed release build; building Debug APK instead."
+          fi
+
+      - name: Build Release APK (signed)
+        if: ${{ steps.release_signing.outputs.has_signing == 'true' }}
+        env:
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./gradlew :app:assembleRelease --no-daemon --stacktrace
+          mkdir -p dist
+          cp app/build/outputs/apk/release/app-release.apk dist/MiniWarriors-release.apk
+          ls -lh dist/MiniWarriors-release.apk
+
+      - name: Fallback Debug APK when Release secrets missing
+        if: ${{ steps.release_signing.outputs.has_signing == 'false' && hashFiles('dist/MiniWarriors-debug.apk') == '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./gradlew :app:assembleDebug --no-daemon --stacktrace
+          mkdir -p dist
+          cp app/build/outputs/apk/debug/app-debug.apk dist/MiniWarriors-debug.apk
+          ls -lh dist/MiniWarriors-debug.apk
+
+      - name: Upload APK artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: MiniWarriors-APK
+          path: dist/*.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload unit test report on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-reports
+          path: app/build/reports/tests/
+          if-no-files-found: ignore
+
+      - name: Publish to GitHub Releases
+        if: ${{ (github.event_name == 'workflow_dispatch' && inputs.publish_release == true) || startsWith(github.ref, 'refs/tags/v') }}
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || format('build-{0}', github.run_number) }}
+          name: "Mini Warriors ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || format('Build #{0}', github.run_number) }}"
+          body: |
+            **MINI WARRIORS – المحاربون الصغار**
+            Developed by Abdulmajeed Al-Sabyani (عبدالمجيد الصبياني)
+
+            Download the APK below and install it directly on your Android device.
+            (SDK resolved automatically: Android API ${{ steps.android_sdk.outputs.resolved_api }})
+          files: dist/*.apk
+          generate_release_notes: false
