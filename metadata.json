@@ -1,0 +1,6 @@
+{
+  "name": "Mini Warriors",
+  "description": "MINI WARRIORS - المحاربون الصغار: لعبة مغامرات وقتال كرتونية ثنائية الأبعاد مع طيران Jetpack وسبعة عوالم ولعب جماعي محلي من تطوير عبدالمجيد الصبياني.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

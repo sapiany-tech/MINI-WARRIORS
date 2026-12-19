@@ -1,0 +1,9 @@
+<resources>
+    <string name="app_name">Mini Warriors</string>
+    <string name="app_name_ar">المحاربون الصغار</string>
+    <string name="developer_name_ar">عبدالمجيد الصبياني</string>
+    <string name="developer_name_en">Abdulmajeed Al-Sabyani</string>
+    <string name="developed_by">Developed by Abdulmajeed Al-Sabyani</string>
+    <string name="facebook_url">https://www.facebook.com/share/1FqGoWqQXH/</string>
+    <string name="error_no_browser">No browser available to open link.</string>
+</resources>
