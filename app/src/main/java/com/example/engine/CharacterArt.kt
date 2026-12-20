@@ -60,163 +60,293 @@ object CharacterArt {
         isFlying: Boolean = false,
         isHurt: Boolean = false,
         showWeapon: Boolean = false,
-        weaponColor: Color = Color(0xFF22D3EE)
+        weaponColor: Color = Color(0xFF22D3EE),
+        leanAngle: Float = 0f,
+        headLookY: Float = 0f,
+        landSquash: Float = 0f,
+        shootBlend: Float = 0f,
+        reloadTimer: Float = 0f,
+        dodgeProgress: Float = 0f,
+        deathProgress: Float = 0f,
+        capeWavePhase: Float = 0f,
+        isJumping: Boolean = false
     ) {
         val look = lookForHero(hero.id)
         val armorPrimary = if (isHurt) Color.White else Color(if (skin != null && skin.tintPrimary != 0L) skin.tintPrimary else hero.primaryColor)
         val armorSecondary = Color(if (skin != null && skin.tintSecondary != 0L) skin.tintSecondary else hero.secondaryColor)
+        val armorLight = Color(
+            red = (armorPrimary.red * 1.18f + 0.08f).coerceIn(0f, 1f),
+            green = (armorPrimary.green * 1.18f + 0.08f).coerceIn(0f, 1f),
+            blue = (armorPrimary.blue * 1.18f + 0.08f).coerceIn(0f, 1f)
+        )
         val armorDark = Color(
-            red = (armorPrimary.red * 0.65f).coerceIn(0f, 1f),
-            green = (armorPrimary.green * 0.65f).coerceIn(0f, 1f),
-            blue = (armorPrimary.blue * 0.65f).coerceIn(0f, 1f)
+            red = (armorPrimary.red * 0.56f).coerceIn(0f, 1f),
+            green = (armorPrimary.green * 0.56f).coerceIn(0f, 1f),
+            blue = (armorPrimary.blue * 0.56f).coerceIn(0f, 1f)
         )
         val visorGlow = Color(hero.visorColor)
 
         val cx = x + width * 0.5f
-        val walkSwing = if (isRunning) sin(time * 16f) * 0.24f else 0f
-        val breathe = sin(time * 3.5f) * height * 0.015f
+        val pivotFootY = y + height
+        val s = width / 46f
+
+        // Articulated cycle phases
+        val runPhase = time * 14.5f
+        val walkSwing = when {
+            isRunning -> sin(runPhase)
+            isJumping -> 0.55f
+            isFlying -> -0.35f + sin(time * 6f) * 0.08f
+            else -> 0f
+        }
+        val backKneeBend = when {
+            isRunning -> ((-sin(runPhase - 0.8f)).coerceAtLeast(0f)) * 18f
+            isJumping -> 24f
+            isFlying -> 18f
+            else -> 0f
+        }
+        val frontKneeBend = when {
+            isRunning -> ((sin(runPhase - 0.8f)).coerceAtLeast(0f)) * 18f
+            isJumping -> 14f
+            isFlying -> 10f
+            else -> 0f
+        }
+
+        val breathe = if (deathProgress > 0f) 0f else sin(time * 3.6f) * height * 0.015f
+        val squashX = 1f + landSquash * 0.55f + dodgeProgress * 0.14f
+        val squashY = (1f - landSquash * 0.45f - dodgeProgress * 0.18f).coerceIn(0.65f, 1.32f)
+        val bodyTiltDeg = (leanAngle * 52f) + (dodgeProgress * 22f) - (shootBlend * 3.5f) - (deathProgress * 88f)
+        val alphaFade = (1f - (deathProgress - 0.55f).coerceAtLeast(0f) * 1.8f).coerceIn(0.18f, 1f)
 
         withTransform({
             if (facing < 0f) {
-                scale(scaleX = -1f, scaleY = 1f, pivot = Offset(cx, y + height * 0.5f))
+                scale(scaleX = -1f, scaleY = 1f, pivot = Offset(cx, pivotFootY))
             }
+            if (deathProgress > 0f) {
+                translate(left = 0f, top = deathProgress * 12f * s)
+            }
+            scale(scaleX = squashX, scaleY = squashY, pivot = Offset(cx, pivotFootY))
+            rotate(degrees = bodyTiltDeg, pivot = Offset(cx, pivotFootY - 6f * s))
         }) {
             val top = y + breathe
-            val s = width / 46f
 
             // Ground shadow
-            if (!isFlying) {
+            if (!isFlying && deathProgress < 0.7f) {
                 drawOval(
-                    color = Color(0x44000000),
-                    topLeft = Offset(x + width * 0.14f, y + height - 3f * s),
-                    size = Size(width * 0.72f, 6f * s)
+                    color = Color(0x4A000000).copy(alpha = 0.28f * alphaFade),
+                    topLeft = Offset(x + width * 0.10f, y + height - 3f * s),
+                    size = Size(width * 0.80f, 6.5f * s)
                 )
             }
 
-            // 1. Flowing Hero Cape / Scarf behind shoulders
-            val capeWave = sin(time * 7f) * 5f * s + (if (isRunning || isFlying) 8f * s else 2f * s)
+            // 1. Multi-point Dynamic Flowing Hero Cape behind shoulders
+            val waveP = if (capeWavePhase != 0f) capeWavePhase else time * 7f
+            val wind = if (isFlying || isRunning || dodgeProgress > 0f) 11f * s else 2.5f * s
+            val w1 = sin(waveP) * 4.5f * s
+            val w2 = sin(waveP - 1.3f) * 6.5f * s
             val capePath = Path().apply {
                 moveTo(cx - 8f * s, top + 24f * s)
-                quadraticTo(cx - 18f * s - capeWave * 0.5f, top + 38f * s, cx - 15f * s - capeWave, top + 48f * s)
-                lineTo(cx - 2f * s, top + 42f * s)
+                cubicTo(
+                    cx - 17f * s - wind * 0.5f, top + 31f * s + w1 * 0.4f,
+                    cx - 21f * s - wind, top + 40f * s + w2 * 0.6f,
+                    cx - 18f * s - wind * 1.1f, top + 49f * s + w2
+                )
+                lineTo(cx - 4f * s - wind * 0.35f, top + 46f * s + w1 * 0.5f)
+                lineTo(cx - 1f * s, top + 40f * s)
                 close()
             }
-            drawPath(capePath, armorSecondary.copy(alpha = 0.9f))
+            drawPath(capePath, armorSecondary.copy(alpha = 0.92f * alphaFade))
+            drawPath(capePath, armorLight.copy(alpha = 0.28f * alphaFade), style = Stroke(width = 1.2f * s))
 
             // 2. Twin Metallic Jetpack Thrusters behind back
-            val jpLeft = cx - 16f * s
+            val jpLeft = cx - 17f * s
             drawRoundRect(
-                brush = Brush.verticalGradient(listOf(Color(0xFFE2E8F0), Color(0xFF64748B))),
-                topLeft = Offset(jpLeft, top + 24f * s),
-                size = Size(12f * s, 21f * s),
-                cornerRadius = CornerRadius(4f * s)
+                brush = Brush.verticalGradient(listOf(Color(0xFFF1F5F9), Color(0xFF475569))),
+                topLeft = Offset(jpLeft, top + 23f * s),
+                size = Size(12.5f * s, 21f * s),
+                cornerRadius = CornerRadius(4f * s),
+                alpha = alphaFade
             )
-            drawRoundRect(armorSecondary, Offset(jpLeft + 1f * s, top + 29f * s), Size(10f * s, 4f * s), CornerRadius(2f * s))
+            drawRoundRect(
+                armorSecondary,
+                Offset(jpLeft + 1f * s, top + 28f * s),
+                Size(10.5f * s, 4f * s),
+                CornerRadius(2f * s),
+                alpha = alphaFade
+            )
             if (isFlying) {
-                val flameH = (16f + abs(sin(time * 28f)) * 10f) * s
-                drawOval(Color(0xFFFF6B2B), Offset(jpLeft - 1f * s, top + 42f * s), Size(14f * s, flameH))
-                drawOval(Color(0xFFFFF3B0), Offset(jpLeft + 3f * s, top + 42f * s), Size(6f * s, flameH * 0.65f))
-                drawCircle(visorGlow.copy(alpha = 0.45f), 8f * s, Offset(jpLeft + 6f * s, top + 44f * s))
+                val flameH = (18f + abs(sin(time * 32f)) * 12f) * s
+                drawOval(Color(0xFFFF6B2B), Offset(jpLeft - 1f * s, top + 42f * s), Size(14.5f * s, flameH))
+                drawOval(Color(0xFFFFF3B0), Offset(jpLeft + 3f * s, top + 42f * s), Size(6.5f * s, flameH * 0.68f))
+                drawCircle(visorGlow.copy(alpha = 0.50f), 9f * s, Offset(jpLeft + 6f * s, top + 44f * s))
             }
 
-            // 3. Articulated Legs + Armored Boots
-            val legPivotY = top + 44f * s
-            val backLegOffset = -walkSwing * 14f * s
-            val frontLegOffset = walkSwing * 14f * s
-            // Back leg
-            drawRoundRect(armorDark, Offset(cx - 8f * s + backLegOffset, legPivotY), Size(8.5f * s, 15f * s), CornerRadius(4f * s))
-            drawRoundRect(armorSecondary, Offset(cx - 9f * s + backLegOffset, legPivotY + 11f * s), Size(12f * s, 6f * s), CornerRadius(3f * s))
-            // Front leg
-            drawRoundRect(
-                brush = Brush.horizontalGradient(listOf(armorPrimary, armorDark)),
-                topLeft = Offset(cx - 1f * s + frontLegOffset, legPivotY),
-                size = Size(9f * s, 15f * s),
-                cornerRadius = CornerRadius(4f * s)
-            )
-            drawRoundRect(armorSecondary, Offset(cx - 1.5f * s + frontLegOffset, legPivotY + 11f * s), Size(13f * s, 6f * s), CornerRadius(3f * s))
+            // 3. Back Arm (adds real pseudo-3D depth silhouette)
+            val backArmSwing = walkSwing * 22f
+            withTransform({
+                rotate(degrees = backArmSwing, pivot = Offset(cx - 8f * s, top + 27f * s))
+            }) {
+                drawRoundRect(armorDark, Offset(cx - 10f * s, top + 26f * s), Size(6.5f * s, 11f * s), CornerRadius(3f * s), alpha = alphaFade)
+                drawCircle(look.skinShade, 2.8f * s, Offset(cx - 6.8f * s, top + 38f * s), alpha = alphaFade)
+            }
 
-            // 4. Sculpted Human Torso with Cel-Shaded Armor Vest & Belt
+            // 4. Articulated Two-Segment Back Leg (Thigh + Shin + Boot)
+            val hipY = top + 42f * s
+            withTransform({
+                rotate(degrees = -walkSwing * 26f, pivot = Offset(cx - 3.5f * s, hipY))
+            }) {
+                drawRoundRect(armorDark, Offset(cx - 7.5f * s, hipY), Size(8f * s, 9.5f * s), CornerRadius(3.5f * s), alpha = alphaFade)
+                withTransform({
+                    rotate(degrees = backKneeBend, pivot = Offset(cx - 3.5f * s, hipY + 8.5f * s))
+                }) {
+                    drawRoundRect(armorDark, Offset(cx - 7.2f * s, hipY + 8f * s), Size(7.4f * s, 8.5f * s), CornerRadius(3f * s), alpha = alphaFade)
+                    drawRoundRect(armorSecondary, Offset(cx - 8f * s, hipY + 13.5f * s), Size(11.5f * s, 5.2f * s), CornerRadius(2.5f * s), alpha = alphaFade)
+                }
+            }
+
+            // 5. Articulated Two-Segment Front Leg (Thigh + Shin + Armored Boot)
+            withTransform({
+                rotate(degrees = walkSwing * 28f, pivot = Offset(cx + 2.5f * s, hipY))
+            }) {
+                drawRoundRect(
+                    brush = Brush.horizontalGradient(listOf(armorLight, armorPrimary, armorDark)),
+                    topLeft = Offset(cx - 1.5f * s, hipY),
+                    size = Size(8.5f * s, 9.5f * s),
+                    cornerRadius = CornerRadius(3.8f * s),
+                    alpha = alphaFade
+                )
+                withTransform({
+                    rotate(degrees = frontKneeBend, pivot = Offset(cx + 2.5f * s, hipY + 8.5f * s))
+                }) {
+                    drawRoundRect(armorPrimary, Offset(cx - 1.2f * s, hipY + 8f * s), Size(8f * s, 8.5f * s), CornerRadius(3.2f * s), alpha = alphaFade)
+                    // Knee pad rim highlight
+                    drawCircle(armorLight, 2.2f * s, Offset(cx + 5.2f * s, hipY + 9.2f * s), alpha = alphaFade)
+                    drawRoundRect(armorSecondary, Offset(cx - 1.6f * s, hipY + 13.5f * s), Size(12.8f * s, 5.4f * s), CornerRadius(2.6f * s), alpha = alphaFade)
+                }
+            }
+
+            // 6. Sculpted Human Torso with Cel-Shaded Armor Vest, Rim Highlight & Belt
             drawRoundRect(
-                brush = Brush.verticalGradient(listOf(armorPrimary, armorDark)),
+                brush = Brush.linearGradient(
+                    colors = listOf(armorLight, armorPrimary, armorDark),
+                    start = Offset(cx - 10f * s, top + 24f * s),
+                    end = Offset(cx + 12f * s, top + 45f * s)
+                ),
                 topLeft = Offset(cx - 11f * s, top + 24f * s),
                 size = Size(22f * s, 21f * s),
-                cornerRadius = CornerRadius(8f * s)
+                cornerRadius = CornerRadius(8f * s),
+                alpha = alphaFade
             )
-            // Metallic chest emblem plate
-            drawRoundRect(Color.White.copy(alpha = 0.35f), Offset(cx - 7f * s, top + 26f * s), Size(14f * s, 6f * s), CornerRadius(3f * s))
-            drawCircle(Color(0xFFFFD166), 3.6f * s, Offset(cx + 1f * s, top + 33f * s))
-            drawCircle(visorGlow, 2.0f * s, Offset(cx + 1f * s, top + 33f * s))
+            // Rim light along front chest edge
+            drawLine(
+                color = Color.White.copy(alpha = 0.45f * alphaFade),
+                start = Offset(cx + 9.5f * s, top + 27f * s),
+                end = Offset(cx + 9.5f * s, top + 39f * s),
+                strokeWidth = 1.6f * s
+            )
+            drawRoundRect(Color.White.copy(alpha = 0.30f * alphaFade), Offset(cx - 7f * s, top + 26f * s), Size(14f * s, 5.5f * s), CornerRadius(3f * s))
+            drawCircle(Color(0xFFFFD166), 3.6f * s, Offset(cx + 1.5f * s, top + 33f * s), alpha = alphaFade)
+            drawCircle(visorGlow, 2.0f * s, Offset(cx + 1.5f * s, top + 33f * s), alpha = alphaFade)
             // Utility belt
-            drawRoundRect(Color(0xFF1E293B), Offset(cx - 11f * s, top + 40f * s), Size(22f * s, 4.5f * s), CornerRadius(2f * s))
-            drawRoundRect(Color(0xFFFFB703), Offset(cx - 2f * s, top + 39.5f * s), Size(6f * s, 5.5f * s), CornerRadius(1.5f * s))
+            drawRoundRect(Color(0xFF1E293B), Offset(cx - 11f * s, top + 40f * s), Size(22f * s, 4.5f * s), CornerRadius(2f * s), alpha = alphaFade)
+            drawRoundRect(Color(0xFFFFB703), Offset(cx - 2f * s, top + 39.5f * s), Size(6f * s, 5.5f * s), CornerRadius(1.5f * s), alpha = alphaFade)
 
-            // 5. Neck & Lifelike Human Head with Soft Skin Shading
-            drawRoundRect(look.skinShade, Offset(cx - 3.5f * s, top + 20f * s), Size(7f * s, 6f * s), CornerRadius(2f * s))
-            // Hair Back layer (for ponytail / braids / waves)
-            if (look.hairStyle == 2) {
-                val tailWave = sin(time * 8f) * 3f * s
-                drawOval(look.hairColor, Offset(cx - 20f * s, top + 8f * s + tailWave), Size(14f * s, 10f * s))
-                drawOval(look.hairHighlight.copy(alpha = 0.6f), Offset(cx - 17f * s, top + 9f * s + tailWave), Size(7f * s, 4f * s))
-            } else if (look.hairStyle == 5 || look.hairStyle == 4) {
-                drawRoundRect(look.hairColor, Offset(cx - 14f * s, top + 8f * s), Size(16f * s, 17f * s), CornerRadius(6f * s))
+            // 7. Neck & Lifelike Head with Dynamic Head Tracking / Look Tilt
+            drawRoundRect(look.skinShade, Offset(cx - 3.5f * s, top + 20f * s), Size(7f * s, 6f * s), CornerRadius(2f * s), alpha = alphaFade)
+            val headTiltDeg = (headLookY * 22f) + (if (isHurt) -14f else 0f)
+            withTransform({
+                rotate(degrees = headTiltDeg, pivot = Offset(cx, top + 20f * s))
+            }) {
+                // Hair Back layer (for ponytail / braids / waves)
+                if (look.hairStyle == 2) {
+                    val tailWave = sin(waveP * 1.15f) * 3.5f * s
+                    drawOval(look.hairColor, Offset(cx - 21f * s, top + 8f * s + tailWave), Size(15f * s, 10f * s), alpha = alphaFade)
+                    drawOval(look.hairHighlight.copy(alpha = 0.6f * alphaFade), Offset(cx - 18f * s, top + 9f * s + tailWave), Size(7f * s, 4f * s))
+                } else if (look.hairStyle == 5 || look.hairStyle == 4) {
+                    drawRoundRect(look.hairColor, Offset(cx - 14f * s, top + 8f * s), Size(16f * s, 17f * s), CornerRadius(6f * s), alpha = alphaFade)
+                }
+                // Face oval with soft warm shading
+                drawOval(
+                    brush = Brush.radialGradient(
+                        colors = listOf(look.skinTone, look.skinShade),
+                        center = Offset(cx + 2.5f * s, top + 12f * s),
+                        radius = 15.5f * s
+                    ),
+                    topLeft = Offset(cx - 11f * s, top + 2.5f * s),
+                    size = Size(23f * s, 21f * s),
+                    alpha = alphaFade
+                )
+                drawCircle(look.skinTone, 3.3f * s, Offset(cx - 10f * s, top + 13.5f * s), alpha = alphaFade)
+
+                // Expressive Face
+                drawOval(Color(0x55FF758F), Offset(cx + 6f * s, top + 15.5f * s), Size(5f * s, 2.8f * s), alpha = alphaFade)
+                drawOval(Color(0x44FF758F), Offset(cx - 5f * s, top + 15.5f * s), Size(4f * s, 2.5f * s), alpha = alphaFade)
+                if (deathProgress > 0.35f) {
+                    // Closed faint eyes on defeat
+                    drawLine(Color(0xFF1E293B), Offset(cx - 4f * s, top + 12.5f * s), Offset(cx + 1f * s, top + 12.5f * s), 1.8f * s)
+                    drawLine(Color(0xFF1E293B), Offset(cx + 4.5f * s, top + 12.5f * s), Offset(cx + 9.5f * s, top + 12.5f * s), 1.8f * s)
+                } else {
+                    drawEye(cx - 1.5f * s, top + 12.5f * s, 3.2f * s, look.eyeColor)
+                    drawEye(cx + 7.0f * s, top + 12.5f * s, 3.4f * s, look.eyeColor)
+                }
+                val browDip = if (shootBlend > 0.2f || isHurt) 1.6f * s else 0f
+                drawLine(look.hairColor, Offset(cx - 4.5f * s, top + 8.3f * s), Offset(cx + 1.5f * s, top + 7.8f * s + browDip), strokeWidth = 2.0f * s)
+                drawLine(look.hairColor, Offset(cx + 4.0f * s, top + 7.8f * s + browDip), Offset(cx + 10.0f * s, top + 8.5f * s), strokeWidth = 2.0f * s)
+                drawCircle(look.skinShade.copy(alpha = 0.7f * alphaFade), 1.4f * s, Offset(cx + 3.8f * s, top + 15.0f * s))
+                if (isHurt || deathProgress > 0.35f) {
+                    drawOval(Color(0xFF7F1D1D), Offset(cx + 1.6f * s, top + 16.5f * s), Size(4.4f * s, 3.2f * s), alpha = alphaFade)
+                } else {
+                    drawArc(
+                        color = Color(0xFF7F1D1D),
+                        startAngle = 10f, sweepAngle = 160f, useCenter = false,
+                        topLeft = Offset(cx + 0.2f * s, top + 15.8f * s),
+                        size = Size(7.2f * s, 4.4f * s),
+                        style = Stroke(width = 1.6f * s),
+                        alpha = alphaFade
+                    )
+                }
+
+                // Hair crown + comms headset
+                drawHairCrown(cx, top, s, look)
+                drawLine(armorSecondary, Offset(cx - 11f * s, top + 12f * s), Offset(cx - 5f * s, top + 17f * s), strokeWidth = 1.6f * s)
+                drawCircle(visorGlow, 2.2f * s, Offset(cx - 10.5f * s, top + 12f * s))
             }
-            // Face oval
-            drawOval(
-                brush = Brush.radialGradient(
-                    colors = listOf(look.skinTone, look.skinShade),
-                    center = Offset(cx + 2f * s, top + 12f * s),
-                    radius = 15f * s
-                ),
-                topLeft = Offset(cx - 11f * s, top + 2.5f * s),
-                size = Size(23f * s, 21f * s)
-            )
-            // Ear
-            drawCircle(look.skinTone, 3.3f * s, Offset(cx - 10f * s, top + 13.5f * s))
 
-            // 6. Expressive Human Face (Eyebrows, Detailed Eyes w/ Catchlights, Blush, Nose, Cheerful Smile!)
-            // Blush cheeks
-            drawOval(Color(0x55FF758F), Offset(cx + 6f * s, top + 15.5f * s), Size(5f * s, 2.8f * s))
-            drawOval(Color(0x44FF758F), Offset(cx - 5f * s, top + 15.5f * s), Size(4f * s, 2.5f * s))
-            // Left & Right Eyes (slightly 3/4 view toward facing direction)
-            drawEye(cx - 1.5f * s, top + 12.5f * s, 3.2f * s, look.eyeColor)
-            drawEye(cx + 7.0f * s, top + 12.5f * s, 3.4f * s, look.eyeColor)
-            // Eyebrows
-            drawLine(look.hairColor, Offset(cx - 4.5f * s, top + 8.3f * s), Offset(cx + 1.5f * s, top + 7.8f * s), strokeWidth = 2.0f * s)
-            drawLine(look.hairColor, Offset(cx + 4.0f * s, top + 7.8f * s), Offset(cx + 10.0f * s, top + 8.5f * s), strokeWidth = 2.0f * s)
-            // Cute small nose
-            drawCircle(look.skinShade.copy(alpha = 0.7f), 1.4f * s, Offset(cx + 3.8f * s, top + 15.0f * s))
-            // Joyful open smile
-            drawArc(
-                color = Color(0xFF7F1D1D),
-                startAngle = 10f, sweepAngle = 160f, useCenter = false,
-                topLeft = Offset(cx + 0.2f * s, top + 15.8f * s),
-                size = Size(7.2f * s, 4.4f * s),
-                style = Stroke(width = 1.6f * s)
-            )
+            // 8. Front Arm (Upper Arm + Forearm + Pauldron + Hand + Recoil/Reload Weapon)
+            val recoilX = -shootBlend * 3.8f * s
+            val reloadLift = if (reloadTimer > 0f) sin(reloadTimer * 18f) * 6f * s else 0f
+            val armAngle = when {
+                showWeapon -> -shootBlend * 8f - (if (reloadTimer > 0f) 24f else 0f)
+                else -> -walkSwing * 22f
+            }
+            withTransform({
+                rotate(degrees = armAngle, pivot = Offset(cx + 2f * s, top + 27.5f * s))
+            }) {
+                // Shoulder pauldron
+                drawCircle(armorSecondary, 5.2f * s, Offset(cx + 1.8f * s, top + 27f * s), alpha = alphaFade)
+                drawCircle(armorLight.copy(alpha = 0.45f * alphaFade), 2.4f * s, Offset(cx + 2.8f * s, top + 25.5f * s))
+                // Upper + forearm
+                drawRoundRect(
+                    brush = Brush.verticalGradient(listOf(armorLight, armorPrimary)),
+                    topLeft = Offset(cx - 1f * s + recoilX * 0.5f, top + 26.8f * s + reloadLift * 0.25f),
+                    size = Size(16.5f * s, 7.2f * s),
+                    cornerRadius = CornerRadius(3.5f * s),
+                    alpha = alphaFade
+                )
+                drawCircle(look.skinTone, 3.3f * s, Offset(cx + 15.2f * s + recoilX, top + 30.2f * s + reloadLift * 0.25f), alpha = alphaFade)
 
-            // 7. Styled Human Hair on Top + Highlight Lock
-            drawHairCrown(cx, top, s, look)
-
-            // Tiny sleek hero comms headset / visor band
-            drawLine(armorSecondary, Offset(cx - 11f * s, top + 12f * s), Offset(cx - 5f * s, top + 17f * s), strokeWidth = 1.6f * s)
-            drawCircle(visorGlow, 2.2f * s, Offset(cx - 10.5f * s, top + 12f * s))
-
-            // 8. Front Arm, Shoulder Pauldron, Hand & Held Weapon!
-            val armSwing = -walkSwing * 10f * s
-            drawCircle(armorSecondary, 5.0f * s, Offset(cx + 2f * s, top + 27f * s))
-            drawRoundRect(
-                color = armorPrimary,
-                topLeft = Offset(cx - 1f * s, top + 27f * s + armSwing * 0.2f),
-                size = Size(16f * s, 7.2f * s),
-                cornerRadius = CornerRadius(3.5f * s)
-            )
-            // Hand
-            drawCircle(look.skinTone, 3.3f * s, Offset(cx + 15f * s, top + 30.5f * s + armSwing * 0.2f))
-
-            if (showWeapon) {
-                drawRoundRect(Color(0xFF1E293B), Offset(cx + 13f * s, top + 27.5f * s), Size(14f * s, 6.5f * s), CornerRadius(2.5f * s))
-                drawRoundRect(weaponColor, Offset(cx + 19f * s, top + 28.5f * s), Size(8f * s, 3.5f * s), CornerRadius(1.5f * s))
-                drawCircle(weaponColor.copy(alpha = 0.7f), 3.0f * s, Offset(cx + 27.5f * s, top + 30.2f * s))
+                if (showWeapon) {
+                    val wx = cx + 13f * s + recoilX
+                    val wy = top + 26.8f * s + reloadLift * 0.35f
+                    drawRoundRect(Color(0xFF0F172A), Offset(wx, wy), Size(15f * s, 7f * s), CornerRadius(2.5f * s), alpha = alphaFade)
+                    drawRoundRect(weaponColor, Offset(wx + 6f * s, wy + 1.2f * s), Size(8.5f * s, 3.5f * s), CornerRadius(1.5f * s), alpha = alphaFade)
+                    // Muzzle flash on shot!
+                    if (shootBlend > 0.55f) {
+                        drawCircle(weaponColor.copy(alpha = 0.85f), 8.5f * s * shootBlend, Offset(wx + 17f * s, wy + 3.5f * s))
+                        drawCircle(Color.White, 4.2f * s * shootBlend, Offset(wx + 17f * s, wy + 3.5f * s))
+                    } else {
+                        drawCircle(weaponColor.copy(alpha = 0.65f * alphaFade), 2.8f * s, Offset(wx + 15.5f * s, wy + 3.5f * s))
+                    }
+                }
             }
         }
     }

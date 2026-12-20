@@ -225,84 +225,106 @@ fun PlayGameScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.Top
             ) {
-                // Left HUD: HP / Energy / Jetpack Fuel + Lives + Coins
+                // Left HUD: Clear HP Bar (current/max) + Energy + Jetpack + Coins
                 Column(
                     modifier = Modifier
                         .clip(RoundedCornerShape(14.dp))
-                        .background(Color(0xBB0E1C36))
+                        .background(Color(0xCC0E1C36))
                         .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(14.dp))
                         .padding(horizontal = 10.dp, vertical = 6.dp),
                     verticalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                        repeat(engine.startingLives.coerceAtMost(9)) { i ->
-                            Icon(
-                                imageVector = Icons.Filled.Favorite,
-                                contentDescription = null,
-                                tint = if (i < engine.player.lives) MwCoral else Color(0xFF334155),
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
-                        Spacer(Modifier.width(6.dp))
+                    val hpRatio = (engine.player.hp.toFloat() / engine.player.maxHp.coerceAtLeast(1)).coerceIn(0f, 1f)
+                    val hpBarColor = when {
+                        hpRatio > 0.55f -> MwEmerald
+                        hpRatio > 0.28f -> MwGold
+                        else -> MwCoral
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Icon(
+                            imageVector = Icons.Filled.Favorite,
+                            contentDescription = null,
+                            tint = hpBarColor,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Text(
+                            "${engine.player.hp}/${engine.player.maxHp}",
+                            color = Color.White,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                        Spacer(Modifier.width(4.dp))
                         Icon(Icons.Filled.MonetizationOn, contentDescription = null, tint = MwGold, modifier = Modifier.size(15.dp))
                         Text("${engine.coinsCollected}", color = MwGold, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
-                    HudMeter(MwEmerald, engine.player.hp.toFloat() / engine.player.maxHp.coerceAtLeast(1), "HP")
+                    HudMeter(hpBarColor, hpRatio, "HP")
                     HudMeter(MwCyan, engine.player.energy / engine.player.maxEnergy.coerceAtLeast(1f), "EN")
                     HudMeter(MwOrange, engine.player.fuel / engine.player.maxFuel.coerceAtLeast(1f), "JP")
                 }
 
-                // Center HUD: Boss Bar or Mode Objective / Timer
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                // Center HUD: Live Survival Time, Distance, Kills, Wave, Biome + Boss Bar
+                val totalSec = engine.survivalTimeSec.toInt().coerceAtLeast(0)
+                val mins = totalSec / 60
+                val secs = totalSec % 60
+                val timeStr = "%02d:%02d".format(mins, secs)
+                val distMeters = engine.distanceTraveledMeters.toInt()
+                val liveBiome = engine.currentBiome
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = Color(0xCC0E1C36),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.14f))
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text(
+                                text = if (engine.isFriendsHub) {
+                                    tr(lang, "ساحة الأصدقاء • استكشاف مفتوح", "Friends Hub • Open World")
+                                } else {
+                                    "$timeStr • ${distMeters}m • KO ${engine.enemiesDefeated} • W${engine.wave}"
+                                },
+                                color = Color.White,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                            Text(
+                                text = "${tr(lang, liveBiome.nameAr, liveBiome.nameEn)} • ${engine.activeWeapon.nameEn}",
+                                color = MwCyan,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
                     if (boss != null) {
                         Column(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(Color(0xCC0E1C36))
-                                .border(1.dp, MwCoral.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
-                                .padding(horizontal = 12.dp, vertical = 5.dp)
+                                .background(Color(0xDD0E1C36))
+                                .border(1.dp, MwCoral.copy(alpha = 0.65f), RoundedCornerShape(12.dp))
+                                .padding(horizontal = 12.dp, vertical = 4.dp)
                                 .width(220.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             Text(
-                                tr(lang, engine.world.bossNameAr, engine.world.bossNameEn),
+                                tr(lang, liveBiome.bossNameAr, liveBiome.bossNameEn),
                                 color = MwGold,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold
                             )
                             Spacer(Modifier.height(2.dp))
                             Box(
-                                modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)).background(Color(0xFF334155))
+                                modifier = Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(4.dp)).background(Color(0xFF334155))
                             ) {
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth((boss.hp.toFloat() / boss.maxHp.coerceAtLeast(1)).coerceIn(0f, 1f))
-                                        .height(8.dp)
+                                        .height(7.dp)
                                         .clip(RoundedCornerShape(4.dp))
                                         .background(MwCoral)
                                 )
                             }
-                        }
-                    } else {
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = Color(0xBB0E1C36)
-                        ) {
-                            val badge = when {
-                                engine.isFriendsHub -> tr(lang, "ساحة الأصدقاء", "Friends Hub")
-                                engine.mode == GameMode.SURVIVAL -> "${tr(lang, "موجة", "Wave")} ${engine.wave}"
-                                engine.mode == GameMode.SKY_RACE -> "${tr(lang, "حلقات", "Rings")} ${engine.ringsPassed}"
-                                engine.mode == GameMode.CAPTURE_THE_FLAG -> "B ${engine.blueScore} - ${engine.redScore} R"
-                                engine.timeRemaining > 0f -> "${engine.timeRemaining.toInt()}s"
-                                else -> tr(lang, engine.world.nameAr, engine.world.nameEn)
-                            }
-                            Text(
-                                text = "$badge • ${engine.activeWeapon.nameEn}",
-                                color = Color.White,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                            )
                         }
                     }
                     if (engine.isFriendsHub) {
@@ -549,40 +571,50 @@ fun PlayGameScreen(
                 }
             }
 
-            // Match Result Summary Overlay
+            // Death Statistics Overlay (triggered ONLY when player HP reaches 0!)
             matchResult?.let { res ->
+                val st = res.survivalTimeSec.toInt().coerceAtLeast(0)
+                val formattedTime = "%02d:%02d".format(st / 60, st % 60)
                 Box(
-                    modifier = Modifier.fillMaxSize().background(Color(0xCC0E1C36)),
+                    modifier = Modifier.fillMaxSize().background(Color(0xD80E1C36)),
                     contentAlignment = Alignment.Center
                 ) {
                     Column(
                         modifier = Modifier
                             .clip(RoundedCornerShape(24.dp))
                             .background(MwNavyCard)
-                            .border(2.dp, if (res.victory) MwGold else MwCoral, RoundedCornerShape(24.dp))
+                            .border(2.dp, MwCoral, RoundedCornerShape(24.dp))
                             .padding(22.dp)
-                            .width(340.dp),
+                            .width(360.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Text(
-                            text = if (res.victory) tr(lang, "انتصار رائع!", "VICTORY!")
-                            else tr(lang, "حاول مرة أخرى!", "ROUND OVER"),
+                            text = tr(lang, "انتهت جولة البقاء", "SURVIVAL ENDED"),
                             style = MaterialTheme.typography.headlineMedium,
-                            color = if (res.victory) MwGold else MwCoral
+                            color = MwCoral
                         )
                         Text(
-                            "${tr(lang, res.world.nameAr, res.world.nameEn)} • ${tr(lang, res.mode.nameAr, res.mode.nameEn)}",
-                            color = MwCyan, fontSize = 13.sp
+                            "${tr(lang, res.world.nameAr, res.world.nameEn)} • ${tr(lang, "موجة", "Wave")} ${res.waveReached}",
+                            color = MwCyan,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold
                         )
                         Row(
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
                             horizontalArrangement = Arrangement.SpaceEvenly
                         ) {
-                            ResultStat(tr(lang, "النقاط", "Score"), "${res.score}", Color.White)
+                            ResultStat(tr(lang, "مدة البقاء", "Survived"), formattedTime, MwEmerald)
+                            ResultStat(tr(lang, "الأعداء", "Defeated"), "${res.enemiesDefeated}", MwOrange)
+                            ResultStat(tr(lang, "المسافة", "Distance"), "${res.distanceMeters}m", MwCyan)
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                            horizontalArrangement = Arrangement.SpaceEvenly
+                        ) {
+                            ResultStat(tr(lang, "أبعد نقطة", "Max Dist"), "${res.maxDistanceMeters}m", Color.White)
                             ResultStat("MW Coins", "+${res.coinsEarned}", MwGold)
-                            ResultStat(tr(lang, "الصناديق", "Chests"), "${res.chestsOpened}", MwEmerald)
-                            ResultStat(tr(lang, "الأعداء", "Foes"), "${res.enemiesDefeated}", MwOrange)
+                            ResultStat(tr(lang, "النقاط", "Score"), "${res.score}", Color.White)
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                             Button(

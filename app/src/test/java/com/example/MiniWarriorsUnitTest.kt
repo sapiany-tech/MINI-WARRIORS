@@ -87,4 +87,132 @@ class MiniWarriorsUnitTest {
         assertEquals(2, profile.schemaVersion)
         assertTrue("fox" in profile.unlockedCompanionIds)
     }
+
+    @Test
+    fun infiniteWorldStreamsChunksFarLeftAndRightAndPrunesMemory() {
+        val sound = com.example.audio.SoundEngine().apply { configure(false, false, 0f, 0f) }
+        val engine = com.example.engine.GameEngine(
+            profile = com.example.data.model.PlayerProfile(),
+            world = GameCatalog.worldById("green_valley"),
+            mode = GameMode.ADVENTURE_COOP,
+            seed = 777L,
+            sound = sound
+        )
+        // Travel far right (+12000f)
+        for (i in 1..14) {
+            engine.player.x = i * 900f
+            engine.step(0.03f, com.example.engine.GameInput(), 1280f, 720f)
+        }
+        assertTrue("Expected player far right", engine.player.x > 11000f)
+        assertTrue("Loaded chunks should remain bounded", engine.loadedChunks.size <= 14)
+        assertTrue("Distant negative chunks must be pruned", engine.loadedChunks.none { it < 0 })
+
+        // Travel far left (-12000f)
+        for (i in 1..26) {
+            engine.player.x -= 920f
+            engine.step(0.03f, com.example.engine.GameInput(), 1280f, 720f)
+        }
+        assertTrue("Expected player far left", engine.player.x < -10000f)
+        assertTrue("Loaded chunks should remain bounded on negative X", engine.loadedChunks.size <= 14)
+        assertTrue("Ground must exist near negative player position", engine.level.platforms.any {
+            it.type == com.example.engine.PlatformType.GROUND && engine.player.x >= it.x - 100f && engine.player.x <= it.x + it.w + 100f
+        })
+    }
+
+    @Test
+    fun infiniteSurvivalNeverAutoEndsOnTimerWaveOrBossDefeat() {
+        val sound = com.example.audio.SoundEngine().apply { configure(false, false, 0f, 0f) }
+        val engine = com.example.engine.GameEngine(
+            profile = com.example.data.model.PlayerProfile(),
+            world = GameCatalog.worldById("green_valley"),
+            mode = GameMode.BOSS_BATTLE,
+            seed = 888L,
+            sound = sound
+        )
+        // Spawn a boss and simulate defeating it immediately
+        val boss = WorldGenerator.createEnemy(
+            id = 999999,
+            kind = com.example.engine.EnemyKind.WORLD_BOSS,
+            x = engine.player.x + 120f,
+            y = engine.player.y,
+            tier = 1
+        )
+        boss.hp = 1
+        engine.level.enemies.add(boss)
+
+        // Keep player shielded & invulnerable so we verify survival runs indefinitely without dying
+        engine.player.shieldTimer = 999f
+        engine.player.invulnTimer = 999f
+
+        // Advance simulation well past old timer/wave-5 limits (~150 seconds)
+        val steps = 3750 // 3750 * 0.04s = 150s
+        repeat(steps) {
+            engine.step(0.04f, com.example.engine.GameInput(), 1280f, 720f)
+            engine.player.invulnTimer = 999f
+        }
+
+        assertTrue("Endless survival must NOT finish automatically after 150s", !engine.isFinished)
+        assertTrue("Wave should escalate past old cap of 5", engine.wave >= 6)
+        assertTrue("Enemies must continuously respawn", engine.level.enemies.any { it.alive })
+    }
+
+    @Test
+    fun omnidirectionalFlightHasNoLowHeightCeiling() {
+        val sound = com.example.audio.SoundEngine().apply { configure(false, false, 0f, 0f) }
+        val engine = com.example.engine.GameEngine(
+            profile = com.example.data.model.PlayerProfile(),
+            world = GameCatalog.worldById("sky_islands"),
+            mode = GameMode.SKY_RACE,
+            seed = 999L,
+            sound = sound
+        )
+        val flyUp = com.example.engine.GameInput(flyX = 0.25f, flyY = -1f)
+        repeat(150) {
+            engine.step(0.04f, flyUp, 1280f, 720f)
+        }
+        assertTrue("Player must fly freely above old -220 ceiling (actual y=${engine.player.y})", engine.player.y < -900f)
+        assertTrue("Survival distance metric must accumulate", engine.distanceTraveledMeters > 20f)
+    }
+
+    @Test
+    fun healthPickupHealsAndZeroHpTriggersDeathStatsSummary() {
+        val sound = com.example.audio.SoundEngine().apply { configure(false, false, 0f, 0f) }
+        val engine = com.example.engine.GameEngine(
+            profile = com.example.data.model.PlayerProfile(),
+            world = GameCatalog.worldById("green_valley"),
+            mode = GameMode.SURVIVAL,
+            seed = 1234L,
+            sound = sound
+        )
+        // Test medkit healing
+        engine.player.hp = 40
+        engine.level.healthPickups.add(
+            com.example.engine.HealthPickup(
+                id = 888888,
+                x = engine.player.x + 12f,
+                y = engine.player.y + 12f,
+                healAmount = 35
+            )
+        )
+        engine.step(0.02f, com.example.engine.GameInput(), 1280f, 720f)
+        assertTrue("Medkit should heal player HP (actual hp=${engine.player.hp})", engine.player.hp >= 75)
+
+        // Move into hazard & drop HP to 0 via enemy contact
+        engine.enemiesDefeated = 7
+        engine.player.hp = 1
+        engine.player.invulnTimer = 0f
+        engine.player.shieldTimer = 0f
+        engine.level.enemies.add(
+            WorldGenerator.createEnemy(777777, com.example.engine.EnemyKind.GROUND_PATROL, engine.player.x, engine.player.y, tier = 0)
+        )
+        // Let death animation finish (~1.0s)
+        repeat(60) {
+            engine.step(0.03f, com.example.engine.GameInput(), 1280f, 720f)
+        }
+        assertTrue("Run must end strictly when HP reaches 0 and death animation finishes", engine.isFinished)
+        val summary = engine.matchResult!!
+        assertEquals(7, summary.enemiesDefeated)
+        assertTrue("Survival time must be recorded", summary.survivalTimeSec > 0f)
+    }
 }
+
