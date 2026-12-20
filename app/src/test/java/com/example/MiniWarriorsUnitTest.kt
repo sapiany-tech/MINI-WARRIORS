@@ -214,5 +214,76 @@ class MiniWarriorsUnitTest {
         assertEquals(7, summary.enemiesDefeated)
         assertTrue("Survival time must be recorded", summary.survivalTimeSec > 0f)
     }
-}
 
+    @Test
+    fun playerIdentityAndBadgesPropagateToEngineAndRemoteSmoothing() {
+        val sound = com.example.audio.SoundEngine().apply { configure(false, false, 0f, 0f) }
+        val profile = com.example.data.model.PlayerProfile(
+            nickname = "أحمد",
+            hasEnteredName = true,
+            playerBadgeSymbol = "🦅",
+            playerBadgeColorHex = 0xFFFF4D6D
+        )
+        assertTrue(com.example.data.model.playerBadgeSymbols.size >= 8)
+        assertTrue(com.example.data.model.playerBadgeColors.size >= 6)
+
+        val engine = com.example.engine.GameEngine(
+            profile = profile,
+            world = GameCatalog.worldById("green_valley"),
+            mode = GameMode.ADVENTURE_COOP,
+            seed = 555L,
+            isMultiplayerSession = true,
+            sound = sound
+        )
+        assertEquals("أحمد", engine.player.nickname)
+        assertEquals("🦅", engine.player.badgeSymbol)
+        assertEquals(0xFFFF4D6D, engine.player.badgeColorHex)
+
+        // Feed a remote friend snapshot, step once to initialize, then move friend and verify smooth interpolation
+        val snap1 = com.example.engine.RemotePlayerSnapshot(
+            playerId = "friend_1",
+            nickname = "سالم",
+            heroId = "nova",
+            skinId = "default_skin",
+            x = 200f,
+            y = 400f,
+            facing = 1f,
+            isFlying = false,
+            hp = 90,
+            maxHp = 100,
+            lives = 1,
+            team = 0,
+            score = 50,
+            badgeSymbol = "🚀",
+            badgeColorHex = 0xFF22C55E,
+            isHost = true,
+            vx = 240f,
+            emoteText = "هيا بنا!"
+        )
+        engine.updateRemotePlayers(listOf(snap1))
+        engine.step(0.02f, com.example.engine.GameInput(), 1280f, 720f)
+        val initial = engine.remoteSmoothed["friend_1"]!!
+        assertEquals("🚀", initial.badgeSymbol)
+        assertEquals(0xFF22C55E, initial.badgeColorHex)
+        assertTrue(initial.isHost)
+        assertEquals("هيا بنا!", initial.remoteEmoteText)
+
+        // Remote moves +100f right; smoothed actor should lerp partway (not jump rigidly to 300f)
+        engine.updateRemotePlayers(listOf(snap1.copy(x = 300f)))
+        engine.step(0.02f, com.example.engine.GameInput(), 1280f, 720f)
+        val moved = engine.remoteSmoothed["friend_1"]!!
+        assertTrue("Expected smooth interpolation between 200 and 300, got ${moved.x}", moved.x > 200f && moved.x < 300f)
+
+        // Verify DiscoveredRoom & LanState zero-IP defaults
+        val room = com.example.net.DiscoveredRoom(
+            hostIp = "192.168.43.1",
+            port = com.example.net.LanMultiplayerManager.DEFAULT_TCP_PORT,
+            hostName = "سالم",
+            hostBadgeSymbol = "🚀",
+            hostBadgeColorHex = 0xFF22C55E
+        )
+        assertEquals("192.168.43.1", room.hostIp)
+        assertEquals(24860, room.port)
+        assertEquals(8, room.maxPlayers)
+    }
+}

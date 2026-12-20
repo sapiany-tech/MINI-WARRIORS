@@ -356,18 +356,50 @@ object GameRenderer {
             drawHeroActor(b, sx(b.x), sy(b.y), scale, engine.worldTime, null)
         }
 
-        // Remote Multiplayer Players
-        for (rp in engine.remotePlayers.values.toList()) {
-            if (!rp.x.isFinite() || !rp.y.isFinite()) continue
-            val h = GameCatalog.heroById(rp.heroId)
-            val s = GameCatalog.skinById(rp.skinId)
-            val dummy = PlayerActor(
-                id = rp.playerId, nickname = rp.nickname, hero = h, skin = s,
-                x = rp.x, y = rp.y, hp = rp.hp, maxHp = rp.maxHp,
-                energy = 100f, maxEnergy = 100f, fuel = 100f, maxFuel = 100f,
-                lives = rp.lives, facing = rp.facing, isFlying = rp.isFlying, team = rp.team
+        // Remote Multiplayer Players (smoothly interpolated with distinct badges, crowns & emotes!)
+        val remoteActors = if (engine.remoteSmoothed.isNotEmpty()) {
+            engine.remoteSmoothed.values.toList()
+        } else {
+            engine.remotePlayers.values.map { rp ->
+                PlayerActor(
+                    id = rp.playerId, nickname = rp.nickname,
+                    hero = GameCatalog.heroById(rp.heroId),
+                    skin = GameCatalog.skinById(rp.skinId),
+                    x = rp.x, y = rp.y, vx = rp.vx, vy = rp.vy,
+                    hp = rp.hp, maxHp = rp.maxHp.coerceAtLeast(1),
+                    energy = 100f, maxEnergy = 100f, fuel = 100f, maxFuel = 100f,
+                    lives = rp.lives, facing = rp.facing, isFlying = rp.isFlying, team = rp.team,
+                    badgeSymbol = rp.badgeSymbol, badgeColorHex = rp.badgeColorHex,
+                    isHost = rp.isHost, remoteEmoteText = rp.emoteText?.ifBlank { null }
+                )
+            }
+        }
+        for (ra in remoteActors) {
+            if (!ra.x.isFinite() || !ra.y.isFinite()) continue
+            val rx = sx(ra.x)
+            val ry = sy(ra.y)
+            drawPlayerGroundRing(rx + ra.w * scale * 0.5f, ry + ra.h * scale, Color(ra.badgeColorHex), scale, false, engine.worldTime)
+            drawHeroActor(ra, rx, ry, scale, engine.worldTime, Color(ra.badgeColorHex))
+            drawPlayerBadgePill(
+                actor = ra,
+                centerX = rx + ra.w * scale * 0.5f,
+                topY = ry - 20f * scale,
+                scale = scale,
+                isLocal = false
             )
-            drawHeroActor(dummy, sx(rp.x), sy(rp.y), scale, engine.worldTime, null)
+            // Mini HP bar for remote friend
+            val hpRatio = (ra.hp.toFloat() / ra.maxHp.coerceAtLeast(1)).coerceIn(0f, 1f)
+            val barW = 40f * scale
+            val barX = rx + ra.w * scale * 0.5f - barW * 0.5f
+            val barY = ry - 11f * scale
+            drawRoundRect(Color(0xAA0F172A), Offset(barX, barY), Size(barW, 5f * scale), CornerRadius(3f * scale))
+            drawRoundRect(if (hpRatio > 0.45f) Color(0xFF22C55E) else Color(0xFFFF4D6D), Offset(barX, barY), Size(barW * hpRatio, 5f * scale), CornerRadius(3f * scale))
+            // Live Emote Bubble directly over friend
+            ra.remoteEmoteText?.let { em ->
+                if (em.isNotBlank()) {
+                    drawEmoteBubble(em, rx + ra.w * scale * 0.5f, ry - 48f * scale, Color(ra.badgeColorHex), scale)
+                }
+            }
         }
 
         // Lifelike Animal Companion
@@ -389,6 +421,17 @@ object GameRenderer {
                     start = Offset(sx(engine.player.x + engine.player.w * 0.5f), sy(engine.player.y + 18f)),
                     end = Offset(sx(engine.player.grappleTargetX), sy(engine.player.grappleTargetY)),
                     strokeWidth = 4f * scale
+                )
+            }
+            // Local Player glowing ground ring so kids instantly spot THEIR character in multiplayer!
+            if ((engine.isMultiplayerSession || engine.remotePlayers.isNotEmpty()) && !engine.player.isDying) {
+                drawPlayerGroundRing(
+                    sx(engine.player.x + engine.player.w * 0.5f),
+                    sy(engine.player.y + engine.player.h),
+                    Color(engine.player.badgeColorHex),
+                    scale,
+                    true,
+                    engine.worldTime
                 )
             }
             val blinkSkip = !engine.player.isDying && engine.player.invulnTimer > 0f && ((engine.worldTime * 16f).toInt() % 2 == 0)
@@ -415,13 +458,24 @@ object GameRenderer {
                     style = Stroke(width = 3f * scale)
                 )
             }
+            // Overhead distinctive Name + Symbol + Color badge pill (shows "أنت / YOU" in multiplayer!)
+            if (!engine.player.isDying) {
+                drawPlayerBadgePill(
+                    actor = engine.player,
+                    centerX = sx(engine.player.x + engine.player.w * 0.5f),
+                    topY = sy(engine.player.y - 22f),
+                    scale = scale,
+                    isLocal = true,
+                    showYouTag = engine.isMultiplayerSession || engine.remotePlayers.isNotEmpty()
+                )
+            }
             engine.activeEmote?.let { msg ->
-                drawCanvasText(
+                drawEmoteBubble(
                     msg,
                     sx(engine.player.x + engine.player.w * 0.5f),
-                    sy(engine.player.y - 26f),
-                    Color.White,
-                    14f * scale
+                    sy(engine.player.y - 54f),
+                    Color(engine.player.badgeColorHex),
+                    scale
                 )
             }
         }
@@ -602,8 +656,8 @@ object GameRenderer {
             drawFlag(x + w * 0.5f, y - 8f * scale, Color(0xFFFF4D6D), scale * 0.7f)
         }
 
-        if (actor.id != "local_player") {
-            drawCanvasText(actor.nickname, x + w * 0.5f, y - 14f * scale, Color.White, 11f * scale)
+        if (actor.isBot) {
+            drawCanvasText(actor.nickname, x + w * 0.5f, y - 14f * scale, Color.White.copy(alpha = 0.9f), 11f * scale)
         }
     }
 
@@ -774,5 +828,108 @@ object GameRenderer {
             setShadowLayer(4f, 0f, 2f, android.graphics.Color.BLACK)
         }
         drawContext.canvas.nativeCanvas.drawText(text, x, y, paint)
+    }
+
+    private fun DrawScope.drawPlayerGroundRing(
+        centerX: Float,
+        feetY: Float,
+        badgeColor: Color,
+        scale: Float,
+        isLocal: Boolean,
+        time: Float
+    ) {
+        val pulse = if (isLocal) 0.90f + 0.14f * abs(sin(time * 4.5f)) else 1.0f
+        val rw = (if (isLocal) 54f else 42f) * scale * pulse
+        val rh = (if (isLocal) 15f else 11f) * scale * pulse
+        drawOval(
+            color = badgeColor.copy(alpha = if (isLocal) 0.30f else 0.20f),
+            topLeft = Offset(centerX - rw * 0.5f, feetY - rh * 0.5f),
+            size = Size(rw, rh)
+        )
+        drawOval(
+            color = badgeColor.copy(alpha = if (isLocal) 0.95f else 0.75f),
+            topLeft = Offset(centerX - rw * 0.5f, feetY - rh * 0.5f),
+            size = Size(rw, rh),
+            style = Stroke(width = (if (isLocal) 3f else 2f) * scale)
+        )
+    }
+
+    private fun DrawScope.drawPlayerBadgePill(
+        actor: PlayerActor,
+        centerX: Float,
+        topY: Float,
+        scale: Float,
+        isLocal: Boolean,
+        showYouTag: Boolean = false
+    ) {
+        val badgeColor = Color(actor.badgeColorHex)
+        val crown = if (actor.isHost) "👑 " else ""
+        val youSuffix = if (isLocal && showYouTag) " • أنت" else ""
+        val label = "$crown${actor.badgeSymbol} ${actor.nickname}$youSuffix"
+        val textSizePx = (11.5f * scale).coerceIn(16f, 28f)
+        val paint = android.graphics.Paint().apply {
+            isAntiAlias = true
+            textAlign = android.graphics.Paint.Align.CENTER
+            textSize = textSizePx
+            isFakeBoldText = true
+            color = android.graphics.Color.WHITE
+        }
+        val textW = paint.measureText(label)
+        val pillW = textW + 18f * scale
+        val pillH = textSizePx + 10f * scale
+        val left = centerX - pillW * 0.5f
+        val top = topY - pillH * 0.5f
+
+        drawRoundRect(
+            color = Color(0xD90E1C36),
+            topLeft = Offset(left, top),
+            size = Size(pillW, pillH),
+            cornerRadius = CornerRadius(pillH * 0.5f)
+        )
+        drawRoundRect(
+            color = badgeColor,
+            topLeft = Offset(left, top),
+            size = Size(pillW, pillH),
+            cornerRadius = CornerRadius(pillH * 0.5f),
+            style = Stroke(width = (if (isLocal) 2.6f else 2.0f) * scale)
+        )
+        val textY = topY + textSizePx * 0.34f
+        drawContext.canvas.nativeCanvas.drawText(label, centerX, textY, paint)
+    }
+
+    private fun DrawScope.drawEmoteBubble(
+        text: String,
+        centerX: Float,
+        topY: Float,
+        accentColor: Color,
+        scale: Float
+    ) {
+        val textSizePx = (11f * scale).coerceIn(15f, 24f)
+        val paint = android.graphics.Paint().apply {
+            isAntiAlias = true
+            textAlign = android.graphics.Paint.Align.CENTER
+            textSize = textSizePx
+            isFakeBoldText = true
+            color = android.graphics.Color.rgb(15, 23, 42)
+        }
+        val textW = paint.measureText(text)
+        val bw = textW + 18f * scale
+        val bh = textSizePx + 10f * scale
+        val left = centerX - bw * 0.5f
+        val top = topY - bh * 0.5f
+        drawRoundRect(
+            color = Color(0xFFF8FAFC),
+            topLeft = Offset(left, top),
+            size = Size(bw, bh),
+            cornerRadius = CornerRadius(12f * scale)
+        )
+        drawRoundRect(
+            color = accentColor,
+            topLeft = Offset(left, top),
+            size = Size(bw, bh),
+            cornerRadius = CornerRadius(12f * scale),
+            style = Stroke(width = 2f * scale)
+        )
+        drawContext.canvas.nativeCanvas.drawText(text, centerX, topY + textSizePx * 0.34f, paint)
     }
 }

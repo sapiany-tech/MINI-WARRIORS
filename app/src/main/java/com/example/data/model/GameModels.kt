@@ -262,6 +262,9 @@ data class PlayerStats(
 data class PlayerProfile(
     val schemaVersion: Int = 2,
     val nickname: String = "Hero",
+    val hasEnteredName: Boolean = false,
+    val playerBadgeSymbol: String = "⭐",
+    val playerBadgeColorHex: Long = 0xFF38BDF8,
     val level: Int = 1,
     val xp: Int = 0,
     val coins: Int = 350,
@@ -323,3 +326,19 @@ fun defaultTouchLayout(): Map<ControlButtonId, ControlButtonConfig> = mapOf(
     // Pause is docked inside the top HUD bar, kept here only for editor compatibility
     ControlButtonId.PAUSE to ControlButtonConfig(0.95f, 0.10f, 0.85f, 0.92f)
 )
+
+val playerBadgeSymbols: List<String> = listOf(
+    "⭐", "⚡", "👑", "🔥", "🛡️", "🦅", "🚀", "💎", "🦁", "🌙"
+)
+
+val playerBadgeColors: List<Long> = listOf(
+    0xFF38BDF8, // Cyan Blue
+    0xFFFF4D6D, // Coral Red
+    0xFF22C55E, // Emerald Green
+    0xFFFFB703, // Solar Gold
+    0xFFA855F7, // Electric Violet
+    0xFFFF7A18, // Blaze Orange
+    0xFFF472B6, // Berry Pink
+    0xFF2DD4BF  // Bright Teal
+)
+

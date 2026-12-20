@@ -182,7 +182,14 @@ fun PlayGameScreen(
                             playerId = p.id, nickname = p.nickname,
                             heroId = p.hero.id, skinId = p.skin.id,
                             x = p.x, y = p.y, facing = p.facing, isFlying = p.isFlying,
-                            hp = p.hp, maxHp = p.maxHp, lives = p.lives, team = p.team, score = p.score
+                            hp = p.hp, maxHp = p.maxHp, lives = p.lives, team = p.team, score = p.score,
+                            badgeSymbol = p.badgeSymbol,
+                            badgeColorHex = p.badgeColorHex,
+                            vx = p.vx,
+                            vy = p.vy,
+                            isShooting = p.shootBlend > 0.25f,
+                            isHurt = p.damageFlash > 0f,
+                            emoteText = engine.activeEmote
                         )
                     )
                 }

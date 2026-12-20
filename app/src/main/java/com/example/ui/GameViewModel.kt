@@ -53,7 +53,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     private val db = AppDatabase.getInstance(application)
     private val repo = SaveRepository(application, db.saveDao())
     val sound = SoundEngine()
-    val lan = LanMultiplayerManager()
+    val lan = LanMultiplayerManager(application)
 
     private val _profile = MutableStateFlow(PlayerProfile())
     val profile: StateFlow<PlayerProfile> = _profile.asStateFlow()
@@ -76,7 +76,13 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     private val _devPinDialogOpen = MutableStateFlow(false)
     val devPinDialogOpen: StateFlow<Boolean> = _devPinDialogOpen.asStateFlow()
 
+    private val _nameDialogOpen = MutableStateFlow(false)
+    val nameDialogOpen: StateFlow<Boolean> = _nameDialogOpen.asStateFlow()
+
     val lanState: StateFlow<LanState> = lan.state
+
+    private var lastObservedJoinTick: Long = 0L
+    private var lastObservedEmote: Pair<String, String>? = null
 
     init {
         viewModelScope.launch {
@@ -89,6 +95,18 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         }
         viewModelScope.launch {
             lan.state.collect { st ->
+                if (st.lastPlayerJoinTick > lastObservedJoinTick) {
+                    if (lastObservedJoinTick >= 0L && st.role != LanRole.NONE && st.players.size > 1) {
+                        sound.playPlayerJoined()
+                    }
+                    lastObservedJoinTick = st.lastPlayerJoinTick
+                }
+                if (st.lastEmote != null && st.lastEmote != lastObservedEmote) {
+                    lastObservedEmote = st.lastEmote
+                    if (st.role != LanRole.NONE) {
+                        sound.playEmotePop()
+                    }
+                }
                 if (st.matchStarted && st.role == LanRole.CLIENT && _screen.value != AppScreen.PLAY_GAME) {
                     launchMatch(
                         worldId = st.selectedWorldId,
@@ -110,6 +128,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     fun finishSplash() {
         _screen.value = AppScreen.MENU
         sound.startWorldMusic(-1)
+        if (!_profile.value.hasEnteredName) {
+            _nameDialogOpen.value = true
+        }
     }
 
     fun navigate(target: AppScreen) {
@@ -221,7 +242,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         val p = _profile.value
         val hero = GameCatalog.heroById(heroId)
         if (heroId in p.unlockedHeroIds) {
-            updateProfile(p.copy(selectedHeroId = heroId))
+            val next = p.copy(selectedHeroId = heroId)
+            updateProfile(next)
+            syncLanIdentity(next)
             sound.playUiClick()
         } else if (canAfford(hero.price)) {
             updateProfile(
@@ -391,7 +414,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         val p = _profile.value
         val s = GameCatalog.skinById(skinId)
         if (skinId in p.unlockedSkinIds) {
-            updateProfile(p.copy(selectedSkinId = skinId))
+            val next = p.copy(selectedSkinId = skinId)
+            updateProfile(next)
+            syncLanIdentity(next)
             sound.playUiClick()
         } else if (canAfford(s.price)) {
             updateProfile(
@@ -453,11 +478,84 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         showToast("+${ach.rewardCoins} MW Coins!")
     }
 
+    // Player Identity (Name + Badge Symbol + Signature Color)
+    fun openNameDialog() {
+        _nameDialogOpen.value = true
+    }
+
+    fun dismissNameDialog() {
+        _nameDialogOpen.value = false
+    }
+
+    fun savePlayerIdentity(name: String, badgeSymbol: String, badgeColorHex: Long) {
+        val clean = name.trim().take(16).ifBlank { "Hero" }
+        val p = _profile.value
+        val next = p.copy(
+            nickname = clean,
+            hasEnteredName = true,
+            playerBadgeSymbol = badgeSymbol,
+            playerBadgeColorHex = badgeColorHex
+        )
+        updateProfile(next)
+        syncLanIdentity(next)
+        _activeEngine.value?.player?.let { actor ->
+            actor.badgeSymbol = badgeSymbol
+            actor.badgeColorHex = badgeColorHex
+        }
+        _nameDialogOpen.value = false
+        sound.playChest()
+        showToast(
+            if (p.language == AppLanguage.AR) "مرحباً $badgeSymbol $clean!" else "Welcome $badgeSymbol $clean!"
+        )
+    }
+
+    fun hostLanRoom(worldId: String, mode: GameMode) {
+        val p = _profile.value
+        lan.hostRoom(
+            nickname = p.nickname,
+            heroId = p.selectedHeroId,
+            skinId = p.selectedSkinId,
+            worldId = worldId,
+            mode = mode,
+            badgeSymbol = p.playerBadgeSymbol,
+            badgeColorHex = p.playerBadgeColorHex
+        )
+        sound.playChest()
+    }
+
+    fun joinLanRoom(ip: String, port: Int) {
+        val p = _profile.value
+        lan.joinRoom(
+            hostIp = ip,
+            port = port,
+            nickname = p.nickname,
+            heroId = p.selectedHeroId,
+            skinId = p.selectedSkinId,
+            badgeSymbol = p.playerBadgeSymbol,
+            badgeColorHex = p.playerBadgeColorHex
+        )
+        sound.playUiClick()
+    }
+
+    private fun syncLanIdentity(p: PlayerProfile) {
+        val currentTeam = lan.state.value.players.firstOrNull { it.id == lan.localPlayerId }?.team ?: 0
+        lan.updateLocalIdentity(
+            nickname = p.nickname,
+            heroId = p.selectedHeroId,
+            skinId = p.selectedSkinId,
+            team = currentTeam,
+            badgeSymbol = p.playerBadgeSymbol,
+            badgeColorHex = p.playerBadgeColorHex
+        )
+    }
+
     // Settings
     fun setLanguage(lang: AppLanguage) = updateProfile(_profile.value.copy(language = lang))
     fun setNickname(name: String) {
         val clean = name.trim().take(16).ifBlank { "Hero" }
-        updateProfile(_profile.value.copy(nickname = clean))
+        val next = _profile.value.copy(nickname = clean, hasEnteredName = true)
+        updateProfile(next)
+        syncLanIdentity(next)
         sound.playUiClick()
         showToast(if (_profile.value.language == AppLanguage.AR) "تم حفظ الاسم: $clean" else "Saved name: $clean")
     }

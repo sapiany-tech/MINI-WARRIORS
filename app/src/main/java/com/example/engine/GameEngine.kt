@@ -92,7 +92,11 @@ data class PlayerActor(
     var dodgeCooldown: Float = 0f,
     var deathProgress: Float = 0f,
     var isDying: Boolean = false,
-    var capeWavePhase: Float = 0f
+    var capeWavePhase: Float = 0f,
+    var badgeSymbol: String = "⭐",
+    var badgeColorHex: Long = 0xFF38BDF8,
+    var isHost: Boolean = false,
+    var remoteEmoteText: String? = null
 )
 
 data class ProjectileEntity(
@@ -147,7 +151,15 @@ data class RemotePlayerSnapshot(
     val maxHp: Int,
     val lives: Int,
     val team: Int,
-    val score: Int
+    val score: Int,
+    val badgeSymbol: String = "⭐",
+    val badgeColorHex: Long = 0xFFFFB703,
+    val isHost: Boolean = false,
+    val vx: Float = 0f,
+    val vy: Float = 0f,
+    val isShooting: Boolean = false,
+    val isHurt: Boolean = false,
+    val emoteText: String? = null
 )
 
 data class MatchResultSummary(
@@ -219,12 +231,15 @@ class GameEngine(
         lives = 1,
         checkpointX = level.spawnX,
         checkpointY = level.spawnY,
-        team = 0
+        team = 0,
+        badgeSymbol = profile.playerBadgeSymbol,
+        badgeColorHex = profile.playerBadgeColorHex
     )
 
     // AI companions / rivals roaming endlessly alongside the player
     val bots: MutableList<PlayerActor> = mutableListOf()
     val remotePlayers: MutableMap<String, RemotePlayerSnapshot> = mutableMapOf()
+    val remoteSmoothed: MutableMap<String, PlayerActor> = mutableMapOf()
 
     var companionX = player.x - 46f
     var companionY = player.y - 26f
@@ -280,6 +295,7 @@ class GameEngine(
     private var nextProjectileId = 1
     private var nextEnemyId = 500_000
     private var jetpackSoundCooldown = 0f
+    private var footstepDustTimer = 0f
     private var enemyRespawnTimer = 2.0f
     private var bossSpawnTimer = 58f
     private var lastWaveMilestoneTime = 0f
@@ -360,19 +376,28 @@ class GameEngine(
                 spawnBurst(player.x + 19f, player.y + 24f, 0xFFFFB703, 14)
             }
         }
-        sound.playChest()
+        if (type == ConsumableType.HEALTH_PACK) {
+            sound.playHeal()
+        } else {
+            sound.playChest()
+        }
         return true
     }
 
     fun triggerSafeEmote(text: String) {
         activeEmote = text
         activeEmoteTimer = 3.0f
-        sound.playUiClick()
+        sound.playEmotePop()
     }
 
     fun updateRemotePlayers(list: List<RemotePlayerSnapshot>) {
         remotePlayers.clear()
-        list.forEach { remotePlayers[it.playerId] = it }
+        val activeIds = mutableSetOf<String>()
+        list.forEach { snap ->
+            remotePlayers[snap.playerId] = snap
+            activeIds.add(snap.playerId)
+        }
+        remoteSmoothed.keys.retainAll(activeIds)
     }
 
     fun step(rawDt: Float, input: GameInput, viewWidth: Float, viewHeight: Float) {
@@ -412,6 +437,7 @@ class GameEngine(
 
         updateCompanion(dt)
         updateBots(dt)
+        updateRemoteActors(dt)
         updateEnemies(dt)
         updateProjectiles(dt)
         updatePickupsAndObjectives(dt, input)
@@ -471,6 +497,7 @@ class GameEngine(
         if (p.shootBlend > 0f) p.shootBlend = (p.shootBlend - dt * 4.5f).coerceAtLeast(0f)
         if (p.landSquash > 0f) p.landSquash = (p.landSquash - dt * 5.2f).coerceAtLeast(0f)
         if (jetpackSoundCooldown > 0f) jetpackSoundCooldown -= dt
+        if (footstepDustTimer > 0f) footstepDustTimer -= dt
 
         val speedFactor = abs(p.vx) / 320f
         p.capeWavePhase += dt * (4.2f + speedFactor * 6.5f + if (p.isFlying) 4.0f else 0f)
@@ -532,7 +559,7 @@ class GameEngine(
                 p.facing = dashDir
                 p.vx = dashDir * 680f
                 p.vy = -80f
-                sound.playJump()
+                sound.playDash()
                 spawnBurst(p.x + p.w * 0.5f, p.y + p.h * 0.5f, 0xFF22D3EE, 9)
                 spawnText(p.x + 16f, p.y - 16f, "DASH!", 0xFF38BDF8)
             }
@@ -668,13 +695,22 @@ class GameEngine(
                     spawnBurst(p.x + p.w * 0.5f, p.y + p.h, 0xFFFFB703, 12)
                 } else {
                     if (!wasOnGround && p.vy > 180f) {
+                        val impactVy = p.vy
                         p.landTimer = 0.14f
-                        p.landSquash = (p.vy / 850f).coerceIn(0.08f, 0.24f)
+                        p.landSquash = (impactVy / 850f).coerceIn(0.08f, 0.24f)
+                        sound.playLand((impactVy / 680f).coerceIn(0.3f, 1f))
+                        spawnDustPuff(p.x + p.w * 0.5f, p.y + p.h, 6)
                     }
                     p.vy = 0f
                     p.onGround = true
                 }
             }
+        }
+
+        // Running footstep dust specks for tactile grounded motion
+        if (p.onGround && abs(p.vx) > 210f && footstepDustTimer <= 0f) {
+            footstepDustTimer = 0.16f
+            spawnDustPuff(p.x + p.w * 0.5f - p.facing * 6f, p.y + p.h - 2f, 2)
         }
 
         // Soft pit rescue so player never gets trapped below the terrain or falls into a void
@@ -1214,7 +1250,7 @@ class GameEngine(
                     if (!player.isDying && !player.isDeadOut &&
                         circleHitsRect(pr.x, pr.y, pr.radius, player.x + 2f, player.y + 2f, player.w - 4f, player.h - 4f)
                     ) {
-                        damagePlayer(pr.damage)
+                        damagePlayer(pr.damage, knockFromX = pr.x)
                         remove = true
                     }
                 } else {
@@ -1303,7 +1339,7 @@ class GameEngine(
         }
     }
 
-    private fun damagePlayer(rawAmount: Int, ignoreShield: Boolean = false) {
+    private fun damagePlayer(rawAmount: Int, ignoreShield: Boolean = false, knockFromX: Float? = null) {
         val p = player
         if (p.invulnTimer > 0f || p.isDying || p.isDeadOut) return
         if (isFriendsHub) return
@@ -1317,6 +1353,11 @@ class GameEngine(
         p.damageFlash = 0.24f
         p.invulnTimer = 0.72f
         shakeTimer = 0.16f
+        if (knockFromX != null) {
+            val dir = if (p.x + p.w * 0.5f >= knockFromX) 1f else -1f
+            p.vx = dir * 210f
+            p.vy = minOf(p.vy, -120f)
+        }
         sound.playHit()
         spawnText(p.x + 16f, p.y - 12f, "-$reduced", 0xFFFF4D6D)
 
@@ -1356,7 +1397,7 @@ class GameEngine(
                     val prev = player.hp
                     player.hp = (player.hp + hpItem.healAmount).coerceAtMost(player.maxHp)
                     val gained = player.hp - prev
-                    sound.playChest()
+                    sound.playHeal()
                     spawnText(hpItem.x, hpItem.y - 14f, "+$gained HP", 0xFF22C55E)
                     spawnBurst(hpItem.x, hpItem.y, 0xFF22C55E, 10)
                 } else {
@@ -1431,7 +1472,7 @@ class GameEngine(
             val waveBonus = 20 + wave * 6
             coinsCollected += waveBonus
             spawnText(player.x + player.w * 0.5f, player.y - 46f, "WAVE $wave! +$waveBonus", 0xFFFFB703)
-            sound.playChest()
+            sound.playPowerWave()
         } else if (living == 0) {
             waveTimer += dt
         }
@@ -1521,6 +1562,98 @@ class GameEngine(
                     color = color,
                     life = 0.42f + Random.nextFloat() * 0.25f,
                     maxLife = 0.65f
+                )
+            )
+        }
+    }
+
+    private fun updateRemoteActors(dt: Float) {
+        val lerpK = (dt * 14f).coerceAtMost(1f)
+        for ((id, snap) in remotePlayers) {
+            val existing = remoteSmoothed[id]
+            val h = GameCatalog.heroById(snap.heroId)
+            val s = GameCatalog.skinById(snap.skinId)
+            if (existing == null) {
+                remoteSmoothed[id] = PlayerActor(
+                    id = snap.playerId,
+                    nickname = snap.nickname,
+                    hero = h,
+                    skin = s,
+                    x = snap.x,
+                    y = snap.y,
+                    vx = snap.vx,
+                    vy = snap.vy,
+                    facing = snap.facing,
+                    hp = snap.hp,
+                    maxHp = snap.maxHp.coerceAtLeast(1),
+                    energy = 100f,
+                    maxEnergy = 100f,
+                    fuel = 100f,
+                    maxFuel = 100f,
+                    lives = snap.lives,
+                    isFlying = snap.isFlying,
+                    team = snap.team,
+                    score = snap.score,
+                    badgeSymbol = snap.badgeSymbol,
+                    badgeColorHex = snap.badgeColorHex,
+                    isHost = snap.isHost,
+                    remoteEmoteText = snap.emoteText?.ifBlank { null }
+                )
+            } else {
+                val dist = hypot(snap.x - existing.x, snap.y - existing.y)
+                if (dist > 480f) {
+                    existing.x = snap.x
+                    existing.y = snap.y
+                } else {
+                    existing.x += (snap.x - existing.x) * lerpK
+                    existing.y += (snap.y - existing.y) * lerpK
+                }
+                existing.vx = snap.vx
+                existing.vy = snap.vy
+                existing.facing = if (snap.facing >= 0f) 1f else -1f
+                existing.isFlying = snap.isFlying
+                existing.hp = snap.hp
+                existing.maxHp = snap.maxHp.coerceAtLeast(1)
+                existing.lives = snap.lives
+                existing.score = snap.score
+                existing.badgeSymbol = snap.badgeSymbol
+                existing.badgeColorHex = snap.badgeColorHex
+                existing.isHost = snap.isHost
+                existing.remoteEmoteText = snap.emoteText?.ifBlank { null }
+                existing.damageFlash = if (snap.isHurt) 0.22f else (existing.damageFlash - dt).coerceAtLeast(0f)
+                existing.shootBlend = if (snap.isShooting) 0.9f else (existing.shootBlend - dt * 4f).coerceAtLeast(0f)
+                existing.animTime += dt
+                val speedF = abs(snap.vx) / 320f
+                existing.capeWavePhase += dt * (4.2f + speedF * 6.5f + if (snap.isFlying) 4.0f else 0f)
+                val targetLean = (snap.vx / 420f).coerceIn(-0.28f, 0.28f) * (if (snap.isFlying) 1.35f else 0.72f)
+                existing.leanAngle += (targetLean - existing.leanAngle) * (dt * 10f).coerceAtMost(1f)
+                existing.animState = when {
+                    existing.damageFlash > 0f -> HeroAnimState.DAMAGE
+                    existing.shootBlend > 0.35f -> HeroAnimState.SHOOT
+                    existing.isFlying -> HeroAnimState.FLY
+                    abs(snap.vy) > 90f -> if (snap.vy < 0f) HeroAnimState.JUMP else HeroAnimState.FALL
+                    abs(snap.vx) > 200f -> HeroAnimState.RUN
+                    abs(snap.vx) > 20f -> HeroAnimState.WALK
+                    else -> HeroAnimState.IDLE
+                }
+            }
+        }
+    }
+
+    private fun spawnDustPuff(x: Float, y: Float, count: Int) {
+        val safeCount = count.coerceAtMost((maxParticles - particles.size).coerceAtLeast(0))
+        repeat(safeCount) {
+            particles.add(
+                Particle(
+                    x = x + (Random.nextFloat() - 0.5f) * 18f,
+                    y = y - Random.nextFloat() * 4f,
+                    vx = (Random.nextFloat() - 0.5f) * 85f,
+                    vy = -(22f + Random.nextFloat() * 48f),
+                    size = 3.5f + Random.nextFloat() * 3.5f,
+                    color = 0xFFE2E8F0,
+                    life = 0.24f + Random.nextFloat() * 0.16f,
+                    maxLife = 0.40f,
+                    gravity = 40f
                 )
             )
         }

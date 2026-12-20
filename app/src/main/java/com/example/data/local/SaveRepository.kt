@@ -160,6 +160,9 @@ class SaveRepository(
         val root = JSONObject()
         root.put("schemaVersion", CURRENT_SCHEMA_VERSION)
         root.put("nickname", p.nickname)
+        root.put("hasEnteredName", p.hasEnteredName)
+        root.put("playerBadgeSymbol", p.playerBadgeSymbol)
+        root.put("playerBadgeColorHex", p.playerBadgeColorHex)
         root.put("level", p.level)
         root.put("xp", p.xp)
         root.put("coins", p.coins)
@@ -301,6 +304,9 @@ class SaveRepository(
             PlayerProfile(
                 schemaVersion = CURRENT_SCHEMA_VERSION,
                 nickname = root.optString("nickname", base.nickname).take(16).ifBlank { "Hero" },
+                hasEnteredName = root.optBoolean("hasEnteredName", false),
+                playerBadgeSymbol = root.optString("playerBadgeSymbol", base.playerBadgeSymbol).ifBlank { base.playerBadgeSymbol },
+                playerBadgeColorHex = root.optLong("playerBadgeColorHex", base.playerBadgeColorHex),
                 level = root.optInt("level", 1).coerceAtLeast(1),
                 xp = root.optInt("xp", 0).coerceAtLeast(0),
                 coins = root.optInt("coins", base.coins).coerceAtLeast(0),

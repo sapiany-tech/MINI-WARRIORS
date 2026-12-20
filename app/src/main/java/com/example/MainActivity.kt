@@ -47,6 +47,7 @@ import com.example.ui.screens.InventoryScreen
 import com.example.ui.screens.MainMenuScreen
 import com.example.ui.screens.MultiplayerLobbyScreen
 import com.example.ui.screens.PlayGameScreen
+import com.example.ui.screens.PlayerIdentityDialog
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.ShopScreen
 import com.example.ui.screens.SplashScreen
@@ -107,6 +108,7 @@ private fun MiniWarriorsApp(vm: GameViewModel) {
     val lanState by vm.lanState.collectAsStateWithLifecycle()
     val toast by vm.toastMessage.collectAsStateWithLifecycle()
     val devPinOpen by vm.devPinDialogOpen.collectAsStateWithLifecycle()
+    val nameDialogOpen by vm.nameDialogOpen.collectAsStateWithLifecycle()
 
     val layoutDir = if (profile.language == AppLanguage.AR) LayoutDirection.Rtl else LayoutDirection.Ltr
 
@@ -142,7 +144,8 @@ private fun MiniWarriorsApp(vm: GameViewModel) {
                     onToggleLanguage = {
                         vm.setLanguage(if (profile.language == AppLanguage.AR) AppLanguage.EN else AppLanguage.AR)
                     },
-                    onSecretDevTap = { vm.openDevPinDialog() }
+                    onSecretDevTap = { vm.openDevPinDialog() },
+                    onEditIdentity = { vm.openNameDialog() }
                 )
 
                 AppScreen.PLAY_GAME -> {
@@ -244,12 +247,11 @@ private fun MiniWarriorsApp(vm: GameViewModel) {
                 AppScreen.MULTIPLAYER -> MultiplayerLobbyScreen(
                     profile = profile,
                     lanState = lanState,
-                    onHost = { wId, mode ->
-                        vm.lan.hostRoom(profile.nickname, profile.selectedHeroId, profile.selectedSkinId, wId, mode)
-                    },
-                    onJoin = { ip, port ->
-                        vm.lan.joinRoom(ip, port, profile.nickname, profile.selectedHeroId, profile.selectedSkinId)
-                    },
+                    onHost = { wId, mode -> vm.hostLanRoom(wId, mode) },
+                    onJoin = { ip, port -> vm.joinLanRoom(ip, port) },
+                    onStartDiscovery = { vm.lan.startDiscovery() },
+                    onStopDiscovery = { vm.lan.stopDiscovery() },
+                    onEditIdentity = { vm.openNameDialog() },
                     onUpdateHostSettings = { wId, mode -> vm.lan.updateHostSettings(wId, mode) },
                     onStartMatch = {
                         vm.lan.startMultiplayerMatch()
@@ -319,6 +321,15 @@ private fun MiniWarriorsApp(vm: GameViewModel) {
                     lang = profile.language,
                     onDismiss = { vm.dismissDevPinDialog() },
                     onSubmit = { vm.verifyDevPin(it) }
+                )
+            }
+
+            if (nameDialogOpen) {
+                PlayerIdentityDialog(
+                    profile = profile,
+                    canDismiss = profile.hasEnteredName,
+                    onSave = { name, sym, colorHex -> vm.savePlayerIdentity(name, sym, colorHex) },
+                    onDismiss = { vm.dismissNameDialog() }
                 )
             }
 

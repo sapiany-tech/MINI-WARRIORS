@@ -16,21 +16,31 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -216,6 +226,9 @@ fun MultiplayerLobbyScreen(
     lanState: LanState,
     onHost: (String, GameMode) -> Unit,
     onJoin: (String, Int) -> Unit,
+    onStartDiscovery: () -> Unit,
+    onStopDiscovery: () -> Unit,
+    onEditIdentity: () -> Unit,
     onUpdateHostSettings: (String, GameMode) -> Unit,
     onStartMatch: () -> Unit,
     onLeave: () -> Unit,
@@ -224,91 +237,299 @@ fun MultiplayerLobbyScreen(
 ) {
     val lang = profile.language
     BackHandler {
+        onStopDiscovery()
         onLeave()
         onBack()
     }
-    var joinIp by remember { mutableStateOf("192.168.43.1") }
+    LaunchedEffect(lanState.role) {
+        if (lanState.role == LanRole.NONE) {
+            onStartDiscovery()
+        }
+    }
+
+    var showManualJoin by remember { mutableStateOf(false) }
+    var joinIp by remember(lanState.suggestedHostIp) {
+        mutableStateOf(lanState.suggestedHostIp.ifBlank { "192.168.43.1" })
+    }
     var joinPort by remember { mutableStateOf("24860") }
 
     Column(modifier = Modifier.fillMaxSize().background(MwNavyDeep)) {
-        ScreenTopBar(tr(lang, "اللعب الجماعي المحلي (2–8 لاعبين)", "Local LAN Multiplayer (2–8)"), profile, {
-            onLeave(); onBack()
+        ScreenTopBar(tr(lang, "اللعب الجماعي التلقائي (Hotspot)", "1-Tap Hotspot Multiplayer"), profile, {
+            onStopDiscovery(); onLeave(); onBack()
         })
 
         Row(
             modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Left: Hotspot guide + Host / Join controls
+            // Left: Identity Pill + Simple Host/Auto-Join Cards (NO IP typing required!)
             LazyColumn(
-                modifier = Modifier.weight(0.48f).fillMaxHeight(),
+                modifier = Modifier.weight(0.49f).fillMaxHeight(),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 item {
+                    // Quick editable identity card showing player's unique symbol & color
+                    Surface(
+                        onClick = onEditIdentity,
+                        shape = RoundedCornerShape(16.dp),
+                        color = MwNavyCard,
+                        border = androidx.compose.foundation.BorderStroke(1.5.dp, Color(profile.playerBadgeColorHex)),
+                        modifier = Modifier.fillMaxWidth().height(54.dp).testTag("lan_edit_identity_button")
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(32.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(profile.playerBadgeColorHex).copy(alpha = 0.25f))
+                                        .border(2.dp, Color(profile.playerBadgeColorHex), CircleShape),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(profile.playerBadgeSymbol, fontSize = 15.sp)
+                                }
+                                Column {
+                                    Text(profile.nickname, color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 13.sp)
+                                    Text(
+                                        tr(lang, "اسمك ورمزك في اللعب الجماعي", "Your in-game name & badge"),
+                                        color = Color(0xFF94A3B8),
+                                        fontSize = 10.sp
+                                    )
+                                }
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(Icons.Filled.Edit, contentDescription = null, tint = Color(profile.playerBadgeColorHex), modifier = Modifier.size(16.dp))
+                                Text(tr(lang, "تعديل", "Edit"), color = Color(profile.playerBadgeColorHex), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+
+                item {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(16.dp))
                             .background(MwNavyCard)
-                            .border(1.dp, MwCyan.copy(alpha = 0.5f), RoundedCornerShape(16.dp))
-                            .padding(12.dp),
+                            .border(1.dp, MwCyan.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
+                            .padding(10.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Text(tr(lang, "بدون إنترنت عبر Hotspot أو Wi-Fi محلي", "Offline via Hotspot or Local Wi-Fi"), color = MwCyan, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(Icons.Filled.Wifi, contentDescription = null, tint = MwCyan, modifier = Modifier.size(18.dp))
+                            Text(
+                                tr(lang, "بدون إنترنت وبدون كتابة IP!", "Zero-IP Offline Hotspot Play!"),
+                                color = MwCyan,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 13.sp
+                            )
+                        }
                         Text(
                             tr(
                                 lang,
-                                "1) يفعّل أحد اللاعبين Hotspot من هاتفه.\n2) يتصل الآخرون بالشبكة.\n3) ينشئ المضيف غرفة (يلعب ويستضيف معاً) ويظهر IP للآخرين.\nملاحظة: خروج هاتف المضيف قد ينهي الجولة الحالية، ويجب اختبار 2 ثم 4 ثم 8 هواتف فعلياً.",
-                                "1) One player enables Hotspot.\n2) Others join the Wi-Fi.\n3) Host creates room (plays & hosts together).\nNote: Host disconnect may end the match. Verify on 2 → 4 → 8 physical phones."
+                                "1) يشغّل أحد الأصدقاء Hotspot ويضغط «إنشاء غرفة».\n2) يتصل الباقون بالشبكة ويضغطون «انضم الآن!» — يظهر تلقائياً.",
+                                "1) One friend turns on Hotspot & taps Host Room.\n2) Others join the Wi-Fi & tap Join Now! — auto-detected."
                             ),
-                            color = Color(0xFFCBD5E1), fontSize = 11.sp
+                            color = Color(0xFFCBD5E1),
+                            fontSize = 11.sp
                         )
-                        Text("IP: ${lanState.localIp}:${lanState.tcpPort}", color = MwGold, fontWeight = FontWeight.ExtraBold, fontSize = 13.sp)
-                    }
-                }
-
-                item {
-                    Button(
-                        onClick = { onHost(profile.selectedWorldId, lanState.selectedMode) },
-                        colors = ButtonDefaults.buttonColors(containerColor = MwGold, contentColor = MwNavyDeep),
-                        modifier = Modifier.fillMaxWidth().height(50.dp).testTag("lan_host_button")
-                    ) {
-                        Text(tr(lang, "إنشاء غرفة (مضيف)", "Host Room"), fontWeight = FontWeight.ExtraBold)
-                    }
-                }
-
-                item {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(MwNavyCard)
-                            .padding(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text(tr(lang, "الانضمام يدوياً بـ IP والمنفذ", "Manual Join by IP & Port"), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            OutlinedTextField(
-                                value = joinIp,
-                                onValueChange = { joinIp = it },
-                                label = { Text("IP") },
-                                singleLine = true,
-                                modifier = Modifier.weight(1.4f)
-                            )
-                            OutlinedTextField(
-                                value = joinPort,
-                                onValueChange = { joinPort = it.filter(Char::isDigit).take(5) },
-                                label = { Text("Port") },
-                                singleLine = true,
-                                modifier = Modifier.weight(0.8f)
+                        if (lanState.role == LanRole.HOST) {
+                            Text(
+                                "${tr(lang, "الغرفة جاهزة! يظهر عنوانك تلقائياً:", "Room live! Auto-broadcasting:")} ${lanState.localIp}",
+                                color = MwGold,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 12.sp
                             )
                         }
+                    }
+                }
+
+                if (lanState.role == LanRole.NONE) {
+                    item {
                         Button(
-                            onClick = { onJoin(joinIp, joinPort.toIntOrNull() ?: 24860) },
-                            colors = ButtonDefaults.buttonColors(containerColor = MwCyan, contentColor = MwNavyDeep),
-                            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("lan_join_button")
+                            onClick = { onHost(profile.selectedWorldId, lanState.selectedMode) },
+                            colors = ButtonDefaults.buttonColors(containerColor = MwGold, contentColor = MwNavyDeep),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth().height(50.dp).testTag("lan_host_button")
                         ) {
-                            Text(tr(lang, "انضمام إلى الغرفة", "Join Room"), fontWeight = FontWeight.Bold)
+                            Text(tr(lang, "إنشاء غرفة (أنت المضيف 👑)", "Host Room (You're Host 👑)"), fontWeight = FontWeight.ExtraBold)
+                        }
+                    }
+
+                    // Auto-Discovered Rooms (1-TAP JOIN!)
+                    if (lanState.discoveredRooms.isNotEmpty()) {
+                        items(lanState.discoveredRooms, key = { "${it.hostIp}:${it.port}" }) { room ->
+                            val world = GameCatalog.worldById(room.worldId)
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(MwNavyCard)
+                                    .border(2.dp, MwEmerald, RoundedCornerShape(16.dp))
+                                    .padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(34.dp)
+                                                .clip(CircleShape)
+                                                .background(Color(room.hostBadgeColorHex).copy(alpha = 0.25f))
+                                                .border(2.dp, Color(room.hostBadgeColorHex), CircleShape),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(room.hostBadgeSymbol, fontSize = 16.sp)
+                                        }
+                                        Column {
+                                            Text(
+                                                "👑 ${room.hostName}",
+                                                color = Color.White,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                fontSize = 14.sp
+                                            )
+                                            Text(
+                                                "${tr(lang, world.nameAr, world.nameEn)} • ${room.hostIp}",
+                                                color = MwCyan,
+                                                fontSize = 11.sp
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        "${room.playerCount}/${room.maxPlayers}",
+                                        color = MwGold,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        fontSize = 13.sp
+                                    )
+                                }
+                                Button(
+                                    onClick = { onJoin(room.hostIp, room.port) },
+                                    colors = ButtonDefaults.buttonColors(containerColor = MwEmerald, contentColor = MwNavyDeep),
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(50.dp)
+                                        .testTag("lan_quick_join_${room.hostIp}")
+                                ) {
+                                    Text(
+                                        tr(lang, "انضم والعب الآن!", "Join & Play Now!"),
+                                        fontWeight = FontWeight.ExtraBold,
+                                        fontSize = 15.sp
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        item {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(MwNavyCard)
+                                    .border(1.dp, MwNavyCardBorder, RoundedCornerShape(16.dp))
+                                    .padding(14.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    CircularProgressIndicator(
+                                        color = MwCyan,
+                                        strokeWidth = 3.dp,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                    Text(
+                                        tr(lang, "جارٍ البحث تلقائياً عن غرفة المضيف...", "Auto-scanning Hotspot for host room..."),
+                                        color = Color.White,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 12.sp
+                                    )
+                                }
+                                TextButton(
+                                    onClick = onStartDiscovery,
+                                    modifier = Modifier.height(48.dp).testTag("lan_refresh_discovery")
+                                ) {
+                                    Icon(Icons.Filled.Refresh, contentDescription = null, tint = MwCyan, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(tr(lang, "إعادة البحث الآن", "Scan Again"), color = MwCyan, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Collapsed optional manual IP fallback ONLY for special routers
+                if (lanState.role == LanRole.NONE) {
+                    item {
+                        TextButton(
+                            onClick = { showManualJoin = !showManualJoin },
+                            modifier = Modifier.height(48.dp).testTag("lan_manual_toggle")
+                        ) {
+                            Text(
+                                text = if (showManualJoin) {
+                                    tr(lang, "إخفاء الإدخال اليدوي", "Hide Manual IP")
+                                } else {
+                                    tr(lang, "إعدادات متقدمة (إدخال IP يدوياً)", "Advanced (Manual IP)")
+                                },
+                                color = Color(0xFF94A3B8),
+                                fontSize = 11.sp
+                            )
+                        }
+                        if (showManualJoin) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(MwNavyCard)
+                                    .padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    OutlinedTextField(
+                                        value = joinIp,
+                                        onValueChange = { joinIp = it },
+                                        label = { Text("IP") },
+                                        singleLine = true,
+                                        modifier = Modifier.weight(1.4f)
+                                    )
+                                    OutlinedTextField(
+                                        value = joinPort,
+                                        onValueChange = { joinPort = it.filter(Char::isDigit).take(5) },
+                                        label = { Text("Port") },
+                                        singleLine = true,
+                                        modifier = Modifier.weight(0.8f)
+                                    )
+                                }
+                                Button(
+                                    onClick = { onJoin(joinIp, joinPort.toIntOrNull() ?: 24860) },
+                                    colors = ButtonDefaults.buttonColors(containerColor = MwCyan, contentColor = MwNavyDeep),
+                                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("lan_join_button")
+                                ) {
+                                    Text(tr(lang, "انضمام يدوياً", "Join Manually"), fontWeight = FontWeight.Bold)
+                                }
+                            }
                         }
                     }
                 }
@@ -356,22 +577,43 @@ fun MultiplayerLobbyScreen(
                 LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     items(lanState.players, key = { it.id }) { lp ->
                         val hero = GameCatalog.heroById(lp.heroId)
+                        val pColor = Color(lp.badgeColorHex)
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(MwNavyDeep)
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                                .border(1.2.dp, pColor.copy(alpha = 0.7f), RoundedCornerShape(12.dp))
+                                .padding(horizontal = 10.dp, vertical = 7.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(30.dp)
+                                        .clip(CircleShape)
+                                        .background(pColor.copy(alpha = 0.25f))
+                                        .border(1.8.dp, pColor, CircleShape),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(lp.badgeSymbol, fontSize = 14.sp)
+                                }
+                                Text(
+                                    "${if (lp.isHost) "👑 " else ""}${lp.nickname}",
+                                    color = Color.White,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 13.sp
+                                )
+                            }
                             Text(
-                                "${lp.nickname} ${if (lp.isHost) "👑" else ""}",
-                                color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp
-                            )
-                            Text(
-                                "${tr(lang, hero.nameAr, hero.name)} • ${if (lp.team == 0) "Blue" else "Red"}",
-                                color = if (lp.team == 0) MwCyan else Color(0xFFFF4D6D), fontSize = 11.sp
+                                tr(lang, hero.nameAr, hero.name),
+                                color = pColor,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 11.sp
                             )
                         }
                     }
