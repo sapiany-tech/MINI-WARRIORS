@@ -51,10 +51,13 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.AppLanguage
+import com.example.data.model.CompanionType
 import com.example.data.model.HeroDef
 import com.example.data.model.PlayerProfile
 import com.example.data.model.Rarity
 import com.example.data.model.SkinDef
+import com.example.data.model.WeaponDef
+import com.example.engine.CharacterArt
 import com.example.ui.i18n.tr
 import com.example.ui.theme.MwCyan
 import com.example.ui.theme.MwGold
@@ -67,7 +70,8 @@ fun ScreenTopBar(
     title: String,
     profile: PlayerProfile,
     onBack: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    trailingAction: (@Composable () -> Unit)? = null
 ) {
     Row(
         modifier = modifier
@@ -97,7 +101,13 @@ fun ScreenTopBar(
                 color = Color.White
             )
         }
-        CurrencyLevelPill(profile = profile)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            trailingAction?.invoke()
+            CurrencyLevelPill(profile = profile)
+        }
     }
 }
 
@@ -158,31 +168,74 @@ fun RarityChip(rarity: Rarity, lang: AppLanguage) {
 fun HeroAvatarPreview(
     hero: HeroDef,
     skin: SkinDef? = null,
-    size: Dp = 64.dp
+    size: Dp = 64.dp,
+    showWeapon: Boolean = true
 ) {
     val primary = Color(if (skin != null && skin.tintPrimary != 0L) skin.tintPrimary else hero.primaryColor)
-    val secondary = Color(if (skin != null && skin.tintSecondary != 0L) skin.tintSecondary else hero.secondaryColor)
-    val visor = Color(hero.visorColor)
-
     Canvas(modifier = Modifier.size(size)) {
         val w = this.size.width
         val h = this.size.height
-        // Soft radial glow
         drawCircle(
             brush = Brush.radialGradient(listOf(primary.copy(alpha = 0.35f), Color.Transparent)),
             radius = w * 0.48f
         )
-        // Jetpack wing hints
-        drawRoundRect(secondary, Offset(w * 0.12f, h * 0.40f), Size(w * 0.18f, h * 0.34f), CornerRadius(w * 0.08f))
-        drawRoundRect(secondary, Offset(w * 0.70f, h * 0.40f), Size(w * 0.18f, h * 0.34f), CornerRadius(w * 0.08f))
-        // Body
-        drawRoundRect(primary, Offset(w * 0.25f, h * 0.44f), Size(w * 0.50f, h * 0.42f), CornerRadius(w * 0.16f))
-        // Helmet
-        drawCircle(primary, w * 0.28f, Offset(w * 0.50f, h * 0.34f))
-        // Glowing visor
-        drawRoundRect(visor, Offset(w * 0.32f, h * 0.26f), Size(w * 0.36f, h * 0.17f), CornerRadius(w * 0.07f))
-        // Star crest
-        drawCircle(Color(0xFFFFD166), w * 0.06f, Offset(w * 0.50f, h * 0.11f))
+        with(CharacterArt) {
+            drawIllustratedHuman(
+                hero = hero,
+                skin = skin,
+                x = w * 0.12f,
+                y = h * 0.08f,
+                width = w * 0.76f,
+                height = h * 0.86f,
+                facing = 1f,
+                time = 0.6f,
+                isRunning = false,
+                isFlying = false,
+                isHurt = false,
+                showWeapon = showWeapon,
+                weaponColor = Color(hero.visorColor)
+            )
+        }
+    }
+}
+
+@Composable
+fun CompanionAvatarPreview(
+    type: CompanionType,
+    accentColor: Color = MwCyan,
+    size: Dp = 64.dp
+) {
+    Canvas(modifier = Modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        drawCircle(
+            brush = Brush.radialGradient(listOf(accentColor.copy(alpha = 0.28f), Color.Transparent)),
+            radius = w * 0.48f
+        )
+        with(CharacterArt) {
+            drawAnimalCompanion(
+                type = type,
+                cx = w * 0.50f,
+                cy = h * 0.54f,
+                size = minOf(w, h) * 0.84f,
+                time = 0.4f
+            )
+        }
+    }
+}
+
+@Composable
+fun WeaponPreview(
+    weapon: WeaponDef,
+    width: Dp = 96.dp,
+    height: Dp = 44.dp
+) {
+    Canvas(modifier = Modifier.width(width).height(height)) {
+        val cw = size.width
+        val ch = size.height
+        with(CharacterArt) {
+            drawWeaponSilhouette(weapon, cw, ch)
+        }
     }
 }
 

@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.MilitaryTech
 import androidx.compose.material.icons.filled.Person
@@ -280,6 +281,26 @@ fun MainMenuScreen(
 
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Surface(
+                        onClick = onSecretDevTap,
+                        shape = RoundedCornerShape(50.dp),
+                        color = if (profile.unlimitedCoins) MwEmerald else MwGold,
+                        modifier = Modifier.height(48.dp).testTag("menu_secret_code_button")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(Icons.Filled.Key, contentDescription = tr(lang, "الرمز السري", "Secret Code"), tint = MwNavyDeep, modifier = Modifier.size(18.dp))
+                            Text(
+                                text = if (profile.unlimitedCoins) "∞" else tr(lang, "الرمز", "Code"),
+                                color = MwNavyDeep,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 12.sp
+                            )
+                        }
+                    }
+                    Surface(
                         onClick = onToggleLanguage,
                         shape = RoundedCornerShape(50.dp),
                         color = MwNavyCard.copy(alpha = 0.9f),
@@ -324,7 +345,19 @@ fun MainMenuScreen(
                     verticalArrangement = Arrangement.SpaceBetween
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        HeroAvatarPreview(hero = hero, skin = skin, size = 88.dp)
+                        Row(
+                            verticalAlignment = Alignment.Bottom,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            HeroAvatarPreview(hero = hero, skin = skin, size = 86.dp)
+                            GameCatalog.companionById(profile.selectedCompanionId)?.let { comp ->
+                                CompanionAvatarPreview(
+                                    type = comp.type,
+                                    accentColor = Color(comp.accentColor),
+                                    size = 54.dp
+                                )
+                            }
+                        }
                         Text(
                             text = tr(lang, hero.nameAr, hero.name),
                             style = MaterialTheme.typography.titleLarge,

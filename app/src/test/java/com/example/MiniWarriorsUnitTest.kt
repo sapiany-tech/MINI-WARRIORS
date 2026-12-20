@@ -67,4 +67,24 @@ class MiniWarriorsUnitTest {
             }
         }
     }
+
+    @Test
+    fun defaultLayoutMatchesRightMoveLeftFlightAndFire() {
+        val layout = com.example.data.model.defaultTouchLayout()
+        val moveJoy = layout[com.example.data.model.ControlButtonId.JOYSTICK]!!
+        val flyJoy = layout[com.example.data.model.ControlButtonId.FLY]!!
+        val fireBtn = layout[com.example.data.model.ControlButtonId.FIRE]!!
+        val jumpBtn = layout[com.example.data.model.ControlButtonId.JUMP]!!
+
+        // Movement joystick on RIGHT, Flight joystick & Fire button on LEFT
+        assertTrue("Movement joystick should be on right (>0.6)", moveJoy.xFraction > 0.6f)
+        assertTrue("Jump button should be on right (>0.55)", jumpBtn.xFraction > 0.55f)
+        assertTrue("Flight joystick should be on left (<0.4)", flyJoy.xFraction < 0.4f)
+        assertTrue("Fire button should be on left (<0.4)", fireBtn.xFraction < 0.4f)
+
+        // Starter profile v2 unlocks Fox animal companion
+        val profile = com.example.data.model.PlayerProfile()
+        assertEquals(2, profile.schemaVersion)
+        assertTrue("fox" in profile.unlockedCompanionIds)
+    }
 }

@@ -25,11 +25,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.TouchApp
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
@@ -40,6 +42,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -103,6 +106,37 @@ fun SettingsScreen(
     var nick by remember(profile.nickname) { mutableStateOf(profile.nickname) }
     var backupText by remember { mutableStateOf("") }
     var devTapCount by remember { mutableIntStateOf(0) }
+    var showResetConfirm by remember { mutableStateOf(false) }
+
+    if (showResetConfirm) {
+        AlertDialog(
+            onDismissRequest = { showResetConfirm = false },
+            containerColor = MwNavyCard,
+            title = { Text(tr(lang, "تأكيد إعادة التقدم", "Reset Progress?"), color = Color.White, fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    tr(lang, "سيتم مسح جميع العملات والمشتريات والتقدم المحلي والبدء من جديد.", "This will erase your local coins, unlocks, and progress."),
+                    color = Color(0xFFCBD5E1)
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showResetConfirm = false
+                        onResetProgress()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MwCoral, contentColor = Color.White)
+                ) {
+                    Text(tr(lang, "نعم، إعادة", "Yes, Reset"), fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showResetConfirm = false }) {
+                    Text(tr(lang, "إلغاء", "Cancel"), color = Color(0xFFCBD5E1))
+                }
+            }
+        )
+    }
 
     Column(modifier = Modifier.fillMaxSize().background(MwNavyDeep)) {
         ScreenTopBar(tr(lang, "الإعدادات والحفظ المحلي", "Settings & Local Save"), profile, onBack)
@@ -112,6 +146,38 @@ fun SettingsScreen(
             verticalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier.fillMaxSize()
         ) {
+            // Prominent Secret Code Card for Unlimited MW Coins & Developer Console ("010203")
+            item {
+                SettingsCard(tr(lang, "الرمز السري للعملات غير المحدودة", "Secret Code — Unlimited Coins")) {
+                    Text(
+                        if (profile.unlimitedCoins) {
+                            tr(lang, "الحالة: مفعّل — لديك عملات MW غير محدودة (∞)!", "Status: Active — Unlimited MW Coins (∞) enabled!")
+                        } else {
+                            tr(lang, "اضغط أدناه وأدخل الرمز السري (010203) لفتح عملات MW غير المحدودة ووحدة المطور.", "Tap below and enter the secret code (010203) to unlock unlimited MW Coins & dev tools.")
+                        },
+                        color = if (profile.unlimitedCoins) MwEmerald else Color(0xFFCBD5E1),
+                        fontSize = 12.sp,
+                        fontWeight = if (profile.unlimitedCoins) FontWeight.Bold else FontWeight.Normal
+                    )
+                    Button(
+                        onClick = onSecretDevTrigger,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (profile.unlimitedCoins) MwEmerald else MwGold,
+                            contentColor = MwNavyDeep
+                        ),
+                        modifier = Modifier.fillMaxWidth().height(52.dp).testTag("settings_secret_code_button")
+                    ) {
+                        Icon(Icons.Filled.Key, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            if (profile.unlimitedCoins) tr(lang, "فتح وحدة المطور (العملات ∞ مفعّلة)", "Open Developer Console (∞ Active)")
+                            else tr(lang, "إدخال الرمز السري (010203)", "Enter Secret Code (010203)"),
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
+                }
+            }
+
             // Language & Nickname
             item {
                 SettingsCard(tr(lang, "اللغة والاسم المستعار (آمن للأطفال)", "Language & Kid-Safe Nickname")) {
@@ -246,9 +312,9 @@ fun SettingsScreen(
                             Text(tr(lang, "استرجاع", "Restore"), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         }
                         Button(
-                            onClick = onResetProgress,
+                            onClick = { showResetConfirm = true },
                             colors = ButtonDefaults.buttonColors(containerColor = MwCoral, contentColor = Color.White),
-                            modifier = Modifier.height(48.dp)
+                            modifier = Modifier.height(48.dp).testTag("settings_reset_button")
                         ) {
                             Text(tr(lang, "إعادة", "Reset"), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         }

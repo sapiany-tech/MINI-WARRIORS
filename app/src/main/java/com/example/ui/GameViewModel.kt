@@ -244,8 +244,11 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         if (lvl >= 10) return
         val cost = 120 * lvl
         if (canAfford(cost)) {
-            updateProfile(p.copy(coins = deduct(cost), heroLevels = p.heroLevels + (heroId to (lvl + 1))))
+            val nextLvl = lvl + 1
+            val hero = GameCatalog.heroById(heroId)
+            updateProfile(p.copy(coins = deduct(cost), heroLevels = p.heroLevels + (heroId to nextLvl)))
             sound.playChest()
+            showToast(if (p.language == AppLanguage.AR) "تمت ترقية ${hero.nameAr} إلى Lv.$nextLvl!" else "${hero.name} → Lv.$nextLvl!")
         } else showNotEnoughCoins()
     }
 
@@ -300,8 +303,11 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         if (lvl >= 10) return
         val cost = 110 * lvl
         if (canAfford(cost)) {
-            updateProfile(p.copy(coins = deduct(cost), weaponLevels = p.weaponLevels + (weaponId to (lvl + 1))))
+            val nextLvl = lvl + 1
+            val w = GameCatalog.weaponById(weaponId)
+            updateProfile(p.copy(coins = deduct(cost), weaponLevels = p.weaponLevels + (weaponId to nextLvl)))
             sound.playChest()
+            showToast(if (p.language == AppLanguage.AR) "تمت ترقية ${w.nameAr} إلى Lv.$nextLvl!" else "${w.nameEn} → Lv.$nextLvl!")
         } else showNotEnoughCoins()
     }
 
@@ -372,8 +378,12 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         if (lvl >= 5) return
         val cost = 150 * lvl
         if (canAfford(cost)) {
-            updateProfile(p.copy(coins = deduct(cost), companionLevels = p.companionLevels + (compId to (lvl + 1))))
+            val nextLvl = lvl + 1
+            val c = GameCatalog.companionById(compId)
+            updateProfile(p.copy(coins = deduct(cost), companionLevels = p.companionLevels + (compId to nextLvl)))
             sound.playChest()
+            val cName = if (p.language == AppLanguage.AR) (c?.nameAr ?: compId) else (c?.nameEn ?: compId)
+            showToast(if (p.language == AppLanguage.AR) "تمت ترقية $cName إلى Lv.$nextLvl!" else "$cName → Lv.$nextLvl!")
         } else showNotEnoughCoins()
     }
 
@@ -445,7 +455,12 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     // Settings
     fun setLanguage(lang: AppLanguage) = updateProfile(_profile.value.copy(language = lang))
-    fun setNickname(name: String) = updateProfile(_profile.value.copy(nickname = name.take(16).ifBlank { "Hero" }))
+    fun setNickname(name: String) {
+        val clean = name.trim().take(16).ifBlank { "Hero" }
+        updateProfile(_profile.value.copy(nickname = clean))
+        sound.playUiClick()
+        showToast(if (_profile.value.language == AppLanguage.AR) "تم حفظ الاسم: $clean" else "Saved name: $clean")
+    }
     fun setDefaultLives(lives: Int) = updateProfile(_profile.value.copy(defaultLives = lives.coerceIn(1, 9)))
     fun setGraphicsQuality(q: GraphicsQuality) = updateProfile(_profile.value.copy(graphicsQuality = q))
 

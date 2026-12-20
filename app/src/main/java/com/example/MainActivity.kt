@@ -204,6 +204,7 @@ private fun MiniWarriorsApp(vm: GameViewModel) {
 
                 AppScreen.INVENTORY -> InventoryScreen(
                     profile = profile,
+                    onNavigate = { vm.navigate(it) },
                     onBack = { vm.goBack() }
                 )
 
@@ -222,6 +223,7 @@ private fun MiniWarriorsApp(vm: GameViewModel) {
                     onBuySkin = { vm.buyOrSelectSkin(it) },
                     onBuyCompanion = { vm.buyOrSelectCompanion(it) },
                     onBuyConsumable = { vm.buyConsumable(it) },
+                    onOpenDevPin = { vm.openDevPinDialog() },
                     onBack = { vm.goBack() }
                 )
 

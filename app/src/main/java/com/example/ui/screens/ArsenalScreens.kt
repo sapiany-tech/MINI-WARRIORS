@@ -1,8 +1,10 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,16 +41,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.data.model.EquipmentDef
 import com.example.data.model.EquipmentSlot
 import com.example.data.model.GameCatalog
 import com.example.data.model.PlayerProfile
+import com.example.ui.AppScreen
 import com.example.ui.i18n.tr
 import com.example.ui.theme.MwCyan
 import com.example.ui.theme.MwEmerald
@@ -72,6 +79,35 @@ fun CharactersScreen(
 
     Column(modifier = Modifier.fillMaxSize().background(MwNavyDeep)) {
         ScreenTopBar(tr(lang, "الشخصيات والمظاهر", "Heroes & Skins"), profile, onBack)
+
+        // Pixar-style Human Squad & Animal Companions Banner
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(84.dp)
+                .padding(horizontal = 12.dp, vertical = 2.dp)
+                .clip(RoundedCornerShape(16.dp))
+        ) {
+            Image(
+                painter = painterResource(R.drawable.img_squad_animals_1797725052198),
+                contentDescription = "Mini Warriors Squad",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Brush.horizontalGradient(listOf(Color(0xAA0E1C36), Color.Transparent, Color(0x880E1C36))))
+            )
+            Text(
+                tr(lang, "اختر بطلك المفضل وارتقِ به!", "Pick & Upgrade Your Hero!"),
+                color = MwGold,
+                fontWeight = FontWeight.ExtraBold,
+                fontSize = 14.sp,
+                modifier = Modifier.align(Alignment.CenterStart).padding(horizontal = 16.dp)
+            )
+        }
+        Spacer(Modifier.height(6.dp))
 
         // Skin Selector Strip
         LazyRow(
@@ -236,6 +272,9 @@ fun WeaponsScreen(
                         }
                     }
 
+                    Row(horizontalArrangement = Arrangement.Center, modifier = Modifier.fillMaxWidth()) {
+                        WeaponPreview(weapon = weapon, width = 108.dp, height = 40.dp)
+                    }
                     StatBarRow(tr(lang, "الضرر", "Damage"), dmgScaled / 85f, Color(weapon.color), "$dmgScaled")
                     StatBarRow(tr(lang, "السرعة", "Fire Rate"), weapon.fireRate / 5f, MwCyan, "${weapon.fireRate}/s")
                     StatBarRow(tr(lang, "المدى", "Range"), weapon.range / 750f, MwGold, "${weapon.range.toInt()}m")
@@ -438,13 +477,14 @@ private fun DeltaLine(label: String, value: Int, diff: Int) {
 @Composable
 fun InventoryScreen(
     profile: PlayerProfile,
+    onNavigate: (AppScreen) -> Unit = {},
     onBack: () -> Unit
 ) {
     val lang = profile.language
     BackHandler(onBack = onBack)
 
     Column(modifier = Modifier.fillMaxSize().background(MwNavyDeep)) {
-        ScreenTopBar(tr(lang, "المخزون الكامل", "Inventory"), profile, onBack)
+        ScreenTopBar(tr(lang, "المخزون الكامل (اضغط للفتح)", "Inventory (Tap to open)"), profile, onBack)
 
         LazyVerticalGrid(
             columns = GridCells.Adaptive(minSize = 180.dp),
@@ -456,45 +496,50 @@ fun InventoryScreen(
                 InvSummaryCard(
                     tr(lang, "الشخصيات المفتوحة", "Unlocked Heroes"),
                     "${profile.unlockedHeroIds.size} / ${GameCatalog.heroes.size}", MwGold
-                )
+                ) { onNavigate(AppScreen.CHARACTERS) }
             }
             item {
                 InvSummaryCard(
                     tr(lang, "الأسلحة المفتوحة", "Unlocked Weapons"),
                     "${profile.unlockedWeaponIds.size} / ${GameCatalog.weapons.size}", MwOrange
-                )
+                ) { onNavigate(AppScreen.WEAPONS) }
             }
             item {
                 InvSummaryCard(
                     tr(lang, "المعدات المفتوحة", "Unlocked Gear"),
                     "${profile.unlockedEquipmentIds.size} / ${GameCatalog.equipment.size}", MwCyan
-                )
+                ) { onNavigate(AppScreen.EQUIPMENT) }
             }
             item {
                 InvSummaryCard(
                     tr(lang, "المرافقون", "Companions"),
                     "${profile.unlockedCompanionIds.size} / ${GameCatalog.companions.size}", Color(0xFFF472B6)
-                )
+                ) { onNavigate(AppScreen.COMPANIONS) }
             }
             items(GameCatalog.consumables, key = { it.id }) { c ->
                 val count = profile.consumableCounts[c.id] ?: 0
-                InvSummaryCard(tr(lang, c.nameAr, c.nameEn), "x$count", Color(c.color))
+                InvSummaryCard(tr(lang, c.nameAr, c.nameEn), "x$count", Color(c.color)) {
+                    onNavigate(AppScreen.SHOP)
+                }
             }
             items(EquipmentSlot.entries.toList()) { slot ->
                 val eq = GameCatalog.equipmentById(profile.equippedBySlot[slot] ?: "")
-                InvSummaryCard(tr(lang, slot.labelAr, slot.labelEn), tr(lang, eq.nameAr, eq.nameEn), eq.rarity.color())
+                InvSummaryCard(tr(lang, slot.labelAr, slot.labelEn), tr(lang, eq.nameAr, eq.nameEn), eq.rarity.color()) {
+                    onNavigate(AppScreen.EQUIPMENT)
+                }
             }
         }
     }
 }
 
 @Composable
-private fun InvSummaryCard(title: String, value: String, accent: Color) {
+private fun InvSummaryCard(title: String, value: String, accent: Color, onClick: () -> Unit) {
     Column(
         modifier = Modifier
             .clip(RoundedCornerShape(16.dp))
             .background(MwNavyCard)
             .border(1.dp, accent.copy(alpha = 0.5f), RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {

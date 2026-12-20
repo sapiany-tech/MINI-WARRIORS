@@ -23,7 +23,7 @@ class SaveRepository(
     private val saveDao: SaveDao
 ) {
     companion object {
-        const val CURRENT_SCHEMA_VERSION = 1
+        const val CURRENT_SCHEMA_VERSION = 2
         private const val BACKUP_FILE_NAME = "mini_warriors_backup.json"
         // Stored explicitly as String so leading zero is NEVER stripped!
         const val DEVELOPER_CODE_STRING = "010203"
@@ -258,27 +258,48 @@ class SaveRepository(
                 }
             }
 
+            val parsedVersion = root.optInt("schemaVersion", 1)
             val layoutDefaults = defaultTouchLayout().toMutableMap()
-            val layoutObj = root.optJSONObject("controlLayout")
-            layoutObj?.keys()?.forEach { key ->
-                runCatching { ControlButtonId.valueOf(key) }.getOrNull()?.let { id ->
-                    val cfg = layoutObj.optJSONObject(key)
-                    if (cfg != null) {
-                        layoutDefaults[id] = ControlButtonConfig(
-                            xFraction = cfg.optDouble("x", layoutDefaults[id]!!.xFraction.toDouble()).toFloat().coerceIn(0.05f, 0.96f),
-                            yFraction = cfg.optDouble("y", layoutDefaults[id]!!.yFraction.toDouble()).toFloat().coerceIn(0.08f, 0.92f),
-                            scale = cfg.optDouble("s", layoutDefaults[id]!!.scale.toDouble()).toFloat().coerceIn(0.7f, 1.45f),
-                            alpha = cfg.optDouble("a", layoutDefaults[id]!!.alpha.toDouble()).toFloat().coerceIn(0.35f, 1f)
-                        )
+            if (parsedVersion >= CURRENT_SCHEMA_VERSION) {
+                val layoutObj = root.optJSONObject("controlLayout")
+                layoutObj?.keys()?.forEach { key ->
+                    runCatching { ControlButtonId.valueOf(key) }.getOrNull()?.let { id ->
+                        val cfg = layoutObj.optJSONObject(key)
+                        val fallback = layoutDefaults[id]!!
+                        if (cfg != null) {
+                            val rx = cfg.optDouble("x", fallback.xFraction.toDouble()).toFloat()
+                            val ry = cfg.optDouble("y", fallback.yFraction.toDouble()).toFloat()
+                            val rs = cfg.optDouble("s", fallback.scale.toDouble()).toFloat()
+                            val ra = cfg.optDouble("a", fallback.alpha.toDouble()).toFloat()
+                            layoutDefaults[id] = ControlButtonConfig(
+                                xFraction = (if (rx.isFinite()) rx else fallback.xFraction).coerceIn(0.05f, 0.96f),
+                                yFraction = (if (ry.isFinite()) ry else fallback.yFraction).coerceIn(0.08f, 0.92f),
+                                scale = (if (rs.isFinite()) rs else fallback.scale).coerceIn(0.7f, 1.45f),
+                                alpha = (if (ra.isFinite()) ra else fallback.alpha).coerceIn(0.35f, 1f)
+                            )
+                        }
                     }
                 }
             }
 
             val rawComp = root.opt("selectedCompanionId")
-            val compId = if (rawComp == null || rawComp == JSONObject.NULL) null else rawComp.toString()
+            val rawCompStr = if (rawComp == null || rawComp == JSONObject.NULL) null else rawComp.toString()
+            val unlockedCompanions = jsonToStringList(root.optJSONArray("unlockedCompanionIds")).toMutableSet().apply {
+                if (isEmpty()) addAll(base.unlockedCompanionIds)
+                if (parsedVersion < CURRENT_SCHEMA_VERSION) add("fox")
+            }
+            val companionLevels = jsonToIntMap(root.optJSONObject("companionLevels")).toMutableMap().apply {
+                if (isEmpty()) putAll(base.companionLevels)
+                if (parsedVersion < CURRENT_SCHEMA_VERSION && !containsKey("fox")) put("fox", 1)
+            }
+            val compId = if (parsedVersion < CURRENT_SCHEMA_VERSION && (rawCompStr == null || rawCompStr == "robot")) {
+                "fox"
+            } else {
+                rawCompStr ?: "fox"
+            }
 
             PlayerProfile(
-                schemaVersion = root.optInt("schemaVersion", CURRENT_SCHEMA_VERSION),
+                schemaVersion = CURRENT_SCHEMA_VERSION,
                 nickname = root.optString("nickname", base.nickname).take(16).ifBlank { "Hero" },
                 level = root.optInt("level", 1).coerceAtLeast(1),
                 xp = root.optInt("xp", 0).coerceAtLeast(0),
@@ -295,11 +316,11 @@ class SaveRepository(
                 unlockedWorldIds = jsonToStringList(root.optJSONArray("unlockedWorldIds")).toSet().ifEmpty { base.unlockedWorldIds },
                 unlockedWeaponIds = jsonToStringList(root.optJSONArray("unlockedWeaponIds")).toSet().ifEmpty { base.unlockedWeaponIds },
                 unlockedEquipmentIds = jsonToStringList(root.optJSONArray("unlockedEquipmentIds")).toSet().ifEmpty { base.unlockedEquipmentIds },
-                unlockedCompanionIds = jsonToStringList(root.optJSONArray("unlockedCompanionIds")).toSet().ifEmpty { base.unlockedCompanionIds },
+                unlockedCompanionIds = unlockedCompanions,
                 unlockedSkinIds = jsonToStringList(root.optJSONArray("unlockedSkinIds")).toSet().ifEmpty { base.unlockedSkinIds },
                 heroLevels = jsonToIntMap(root.optJSONObject("heroLevels")).ifEmpty { base.heroLevels },
                 weaponLevels = jsonToIntMap(root.optJSONObject("weaponLevels")).ifEmpty { base.weaponLevels },
-                companionLevels = jsonToIntMap(root.optJSONObject("companionLevels")).ifEmpty { base.companionLevels },
+                companionLevels = companionLevels,
                 equippedBySlot = equipped,
                 consumableCounts = jsonToIntMap(root.optJSONObject("consumableCounts")).ifEmpty { base.consumableCounts },
                 worldExplorationPercent = jsonToIntMap(root.optJSONObject("worldExplorationPercent")).ifEmpty { base.worldExplorationPercent },

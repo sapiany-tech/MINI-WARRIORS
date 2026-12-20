@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material3.Button
@@ -218,7 +219,36 @@ fun CompanionsScreen(
     BackHandler(onBack = onBack)
 
     Column(modifier = Modifier.fillMaxSize().background(MwNavyDeep)) {
-        ScreenTopBar(tr(lang, "المرافقون والحيوانات", "Companions"), profile, onBack)
+        ScreenTopBar(tr(lang, "المرافقون والحيوانات", "Companions & Animals"), profile, onBack)
+
+        // Lively Hero Squad & Real-Style Animal Companions Banner
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(92.dp)
+                .padding(horizontal = 12.dp, vertical = 2.dp)
+                .clip(RoundedCornerShape(16.dp))
+        ) {
+            Image(
+                painter = painterResource(R.drawable.img_squad_animals_1797725052198),
+                contentDescription = "Animal Companions",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Brush.horizontalGradient(listOf(Color(0xAA0E1C36), Color.Transparent, Color(0x880E1C36))))
+            )
+            Text(
+                tr(lang, "أصدقاؤك المخلصون في المغامرة!", "Your Loyal Adventure Companions!"),
+                color = MwGold,
+                fontWeight = FontWeight.ExtraBold,
+                fontSize = 14.sp,
+                modifier = Modifier.align(Alignment.CenterStart).padding(horizontal = 16.dp)
+            )
+        }
+        Spacer(Modifier.height(4.dp))
 
         LazyVerticalGrid(
             columns = GridCells.Adaptive(minSize = 195.dp),
@@ -240,16 +270,11 @@ fun CompanionsScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Box(
-                            modifier = Modifier
-                                .size(44.dp)
-                                .clip(CircleShape)
-                                .background(Color(comp.color))
-                                .border(2.dp, Color(comp.accentColor), CircleShape),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text("★", color = Color.White, fontSize = 18.sp)
-                        }
+                        CompanionAvatarPreview(
+                            type = comp.type,
+                            accentColor = Color(comp.accentColor),
+                            size = 60.dp
+                        )
                         Column {
                             Text(tr(lang, comp.nameAr, comp.nameEn), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                             Text("Lv.$lvl", color = Color(comp.accentColor), fontSize = 11.sp, fontWeight = FontWeight.Bold)
@@ -309,6 +334,7 @@ fun ShopScreen(
     onBuySkin: (String) -> Unit,
     onBuyCompanion: (String) -> Unit,
     onBuyConsumable: (String) -> Unit,
+    onOpenDevPin: () -> Unit = {},
     onBack: () -> Unit
 ) {
     val lang = profile.language
@@ -316,7 +342,33 @@ fun ShopScreen(
     var tab by remember { mutableStateOf(ShopTab.HEROES) }
 
     Column(modifier = Modifier.fillMaxSize().background(MwNavyDeep)) {
-        ScreenTopBar(tr(lang, "المتجر (MW Coins فقط — بلا إعلانات)", "Shop (MW Coins Only — No Ads)"), profile, onBack)
+        ScreenTopBar(
+            title = tr(lang, "المتجر (بلا إعلانات)", "Shop (MW Coins)"),
+            profile = profile,
+            onBack = onBack,
+            trailingAction = {
+                Surface(
+                    onClick = onOpenDevPin,
+                    shape = RoundedCornerShape(50.dp),
+                    color = if (profile.unlimitedCoins) MwEmerald else MwGold,
+                    modifier = Modifier.height(48.dp).testTag("shop_secret_code_button")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(Icons.Filled.Key, contentDescription = tr(lang, "الرمز السري", "Secret Code"), tint = MwNavyDeep, modifier = Modifier.size(18.dp))
+                        Text(
+                            if (profile.unlimitedCoins) "∞" else tr(lang, "الرمز", "Code"),
+                            color = MwNavyDeep,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 12.sp
+                        )
+                    }
+                }
+            }
+        )
 
         LazyRow(
             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
@@ -342,11 +394,27 @@ fun ShopScreen(
             when (tab) {
                 ShopTab.HEROES -> items(GameCatalog.heroes, key = { it.id }) { h ->
                     val owned = h.id in profile.unlockedHeroIds
-                    ShopTile(tr(lang, h.nameAr, h.name), tr(lang, h.abilityAr, h.abilityEn), h.price, owned, Color(h.primaryColor), lang) { onBuyHero(h.id) }
+                    ShopTile(
+                        title = tr(lang, h.nameAr, h.name),
+                        subtitle = tr(lang, h.abilityAr, h.abilityEn),
+                        price = h.price,
+                        owned = owned,
+                        accent = Color(h.primaryColor),
+                        lang = lang,
+                        preview = { HeroAvatarPreview(hero = h, size = 56.dp) }
+                    ) { onBuyHero(h.id) }
                 }
                 ShopTab.WEAPONS -> items(GameCatalog.weapons, key = { it.id }) { w ->
                     val owned = w.id in profile.unlockedWeaponIds
-                    ShopTile(tr(lang, w.nameAr, w.nameEn), tr(lang, w.descAr, w.descEn), w.price, owned, Color(w.color), lang) { onBuyWeapon(w.id) }
+                    ShopTile(
+                        title = tr(lang, w.nameAr, w.nameEn),
+                        subtitle = tr(lang, w.descAr, w.descEn),
+                        price = w.price,
+                        owned = owned,
+                        accent = Color(w.color),
+                        lang = lang,
+                        preview = { WeaponPreview(weapon = w, width = 94.dp, height = 38.dp) }
+                    ) { onBuyWeapon(w.id) }
                 }
                 ShopTab.GEAR -> items(GameCatalog.equipment, key = { it.id }) { e ->
                     val owned = e.id in profile.unlockedEquipmentIds
@@ -354,11 +422,27 @@ fun ShopScreen(
                 }
                 ShopTab.SKINS -> items(GameCatalog.skins, key = { it.id }) { s ->
                     val owned = s.id in profile.unlockedSkinIds
-                    ShopTile(tr(lang, s.nameAr, s.nameEn), tr(lang, "مظهر مخصص", "Hero Skin"), s.price, owned, Color(s.trailColor), lang) { onBuySkin(s.id) }
+                    ShopTile(
+                        title = tr(lang, s.nameAr, s.nameEn),
+                        subtitle = tr(lang, "مظهر مخصص", "Hero Skin"),
+                        price = s.price,
+                        owned = owned,
+                        accent = Color(if (s.trailColor != 0L) s.trailColor else 0xFF22D3EE),
+                        lang = lang,
+                        preview = { HeroAvatarPreview(hero = GameCatalog.heroById(profile.selectedHeroId), skin = s, size = 52.dp) }
+                    ) { onBuySkin(s.id) }
                 }
                 ShopTab.COMPANIONS -> items(GameCatalog.companions, key = { it.id }) { c ->
                     val owned = c.id in profile.unlockedCompanionIds
-                    ShopTile(tr(lang, c.nameAr, c.nameEn), tr(lang, c.abilityAr, c.abilityEn), c.price, owned, Color(c.color), lang) { onBuyCompanion(c.id) }
+                    ShopTile(
+                        title = tr(lang, c.nameAr, c.nameEn),
+                        subtitle = tr(lang, c.abilityAr, c.abilityEn),
+                        price = c.price,
+                        owned = owned,
+                        accent = Color(c.color),
+                        lang = lang,
+                        preview = { CompanionAvatarPreview(type = c.type, accentColor = Color(c.accentColor), size = 56.dp) }
+                    ) { onBuyCompanion(c.id) }
                 }
                 ShopTab.ITEMS -> items(GameCatalog.consumables, key = { it.id }) { item ->
                     val count = profile.consumableCounts[item.id] ?: 0
@@ -377,6 +461,7 @@ private fun ShopTile(
     owned: Boolean,
     accent: Color,
     lang: com.example.data.model.AppLanguage,
+    preview: (@Composable () -> Unit)? = null,
     onClick: () -> Unit
 ) {
     Column(
@@ -385,8 +470,10 @@ private fun ShopTile(
             .background(MwNavyCard)
             .border(1.dp, accent.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
             .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
+        preview?.invoke()
         Text(title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(subtitle, color = Color(0xFFCBD5E1), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Button(

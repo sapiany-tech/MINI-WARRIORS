@@ -1,5 +1,8 @@
 package com.example.engine
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import com.example.audio.SoundEngine
 import com.example.data.model.CompanionDef
 import com.example.data.model.CompanionType
@@ -26,6 +29,8 @@ enum class HeroAnimState {
 
 data class GameInput(
     val moveX: Float = 0f,
+    val flyX: Float = 0f,
+    val flyY: Float = 0f,
     val jumpPressed: Boolean = false,
     val jumpJustPressed: Boolean = false,
     val flyPressed: Boolean = false,
@@ -223,9 +228,9 @@ class GameEngine(
     var cameraY = 0f
     var shakeTimer = 0f
     var worldTime = 0f
-    var isPaused = false
-    var isFinished = false
-    var matchResult: MatchResultSummary? = null
+    var isPaused by mutableStateOf(false)
+    var isFinished by mutableStateOf(false)
+    var matchResult by mutableStateOf<MatchResultSummary?>(null)
 
     // Mode metrics
     var coinsCollected = 0
@@ -426,9 +431,11 @@ class GameEngine(
         if (p.isDeadOut) return
 
         // Regenerate energy & jetpack fuel
+        val flyMag = hypot(input.flyX, input.flyY)
+        val flyActive = flyMag > 0.15f || input.flyPressed
         p.energy = (p.energy + dt * 19f).coerceAtMost(p.maxEnergy)
-        if (!input.flyPressed || p.onGround) {
-            val recharge = if (p.onGround) 42f else 10f
+        if (!flyActive || p.onGround) {
+            val recharge = if (p.onGround) 44f else 11f
             p.fuel = (p.fuel + dt * recharge).coerceAtMost(p.maxFuel)
         }
 
@@ -487,14 +494,28 @@ class GameEngine(
                 spawnBurst(p.x + p.w * 0.5f, p.y + p.h, 0xFFF8FAFC, 6)
             }
 
-            // Jetpack flight!
+            // 2D Jetpack Flight Joystick + smooth ground steering
             val gravity = 1220f * world.gravityScale
-            p.isFlying = input.flyPressed && p.fuel > 1.5f
+            p.isFlying = flyActive && p.fuel > 1.5f
             if (p.isFlying) {
-                val thrust = 1780f * (p.hero.jetpackPower + totalThrustBonus)
-                p.vy -= thrust * dt
-                p.vy = p.vy.coerceAtLeast(-390f)
-                p.fuel = (p.fuel - dt * 28f).coerceAtLeast(0f)
+                val jetPower = (p.hero.jetpackPower + totalThrustBonus).coerceAtLeast(0.8f)
+                // Vertical target: pushing UP climbs fast; tilting sideways hovers/climbs gently; pushing DOWN dives softly
+                val desiredVy = when {
+                    flyMag <= 0.15f && input.flyPressed -> -310f * jetPower
+                    input.flyY > 0.25f -> 260f * input.flyY
+                    else -> (-215f - (-input.flyY).coerceAtLeast(0f) * 210f) * jetPower
+                }
+                p.vy += (desiredVy - p.vy) * (dt * 8.0f).coerceAtMost(1f)
+                // Horizontal jetpack steering from LEFT flight stick
+                if (abs(input.flyX) > 0.12f) {
+                    val flyTargetVx = input.flyX * moveSpeed * 1.18f * jetPower
+                    p.vx += (flyTargetVx - p.vx) * (dt * 11f).coerceAtMost(1f)
+                    if (abs(input.moveX) < 0.12f) {
+                        p.facing = if (input.flyX > 0f) 1f else -1f
+                    }
+                }
+                val burnRate = 20f + 9f * flyMag.coerceIn(0f, 1f)
+                p.fuel = (p.fuel - dt * burnRate).coerceAtLeast(0f)
                 flyDistanceAccum += abs(p.vx * dt) + abs(p.vy * dt) * 0.5f
                 if (jetpackSoundCooldown <= 0f) {
                     sound.playJetpackTick()
@@ -505,7 +526,7 @@ class GameEngine(
                         Particle(
                             x = p.x + (if (p.facing > 0) 6f else p.w - 6f),
                             y = p.y + p.h - 14f,
-                            vx = -p.facing * (40f + Random.nextFloat() * 50f),
+                            vx = -p.facing * (40f + Random.nextFloat() * 50f) - input.flyX * 85f,
                             vy = 90f + Random.nextFloat() * 90f,
                             size = 5f + Random.nextFloat() * 4f,
                             color = if (Random.nextBoolean()) p.skin.trailColor.takeIf { it != 0L } ?: 0xFF22D3EE else 0xFFFFB703,
@@ -529,7 +550,7 @@ class GameEngine(
         val wasOnGround = p.onGround
         p.x = (p.x + p.vx * dt).coerceIn(0f, level.levelWidth - p.w)
         val prevBottom = p.y + p.h
-        p.y += p.vy * dt
+        p.y = (p.y + p.vy * dt).coerceAtLeast(-220f)
         p.onGround = false
 
         for (plat in level.platforms) {

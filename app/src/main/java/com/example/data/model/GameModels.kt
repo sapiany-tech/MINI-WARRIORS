@@ -260,7 +260,7 @@ data class PlayerStats(
 )
 
 data class PlayerProfile(
-    val schemaVersion: Int = 1,
+    val schemaVersion: Int = 2,
     val nickname: String = "Hero",
     val level: Int = 1,
     val xp: Int = 0,
@@ -272,16 +272,16 @@ data class PlayerProfile(
     val selectedWeaponIds: List<String> = listOf("energy_blaster", "bubble_gun"),
     val activeWeaponIndex: Int = 0,
     val selectedSkinId: String = "default_skin",
-    val selectedCompanionId: String? = "robot",
+    val selectedCompanionId: String? = "fox",
     val unlockedHeroIds: Set<String> = setOf("blaze"),
     val unlockedWorldIds: Set<String> = setOf("green_valley", "desert_kingdom"),
     val unlockedWeaponIds: Set<String> = setOf("energy_blaster", "bubble_gun"),
     val unlockedEquipmentIds: Set<String> = setOf("jet_basic", "armor_basic", "helmet_basic", "boots_basic", "chute_basic", "grapple_basic"),
-    val unlockedCompanionIds: Set<String> = setOf("robot"),
+    val unlockedCompanionIds: Set<String> = setOf("robot", "fox"),
     val unlockedSkinIds: Set<String> = setOf("default_skin"),
     val heroLevels: Map<String, Int> = mapOf("blaze" to 1),
     val weaponLevels: Map<String, Int> = mapOf("energy_blaster" to 1, "bubble_gun" to 1),
-    val companionLevels: Map<String, Int> = mapOf("robot" to 1),
+    val companionLevels: Map<String, Int> = mapOf("robot" to 1, "fox" to 1),
     val equippedBySlot: Map<EquipmentSlot, String> = mapOf(
         EquipmentSlot.JETPACK to "jet_basic",
         EquipmentSlot.ARMOR to "armor_basic",
@@ -311,12 +311,15 @@ data class PlayerProfile(
 )
 
 fun defaultTouchLayout(): Map<ControlButtonId, ControlButtonConfig> = mapOf(
-    ControlButtonId.JOYSTICK to ControlButtonConfig(0.13f, 0.72f, 1.0f, 0.82f),
-    ControlButtonId.FIRE to ControlButtonConfig(0.87f, 0.73f, 1.08f, 0.90f),
-    ControlButtonId.JUMP to ControlButtonConfig(0.75f, 0.78f, 0.98f, 0.86f),
-    ControlButtonId.FLY to ControlButtonConfig(0.86f, 0.49f, 0.96f, 0.86f),
-    ControlButtonId.SWITCH_WEAPON to ControlButtonConfig(0.74f, 0.56f, 0.84f, 0.82f),
-    ControlButtonId.USE_GEAR to ControlButtonConfig(0.64f, 0.78f, 0.86f, 0.82f),
-    ControlButtonId.INTERACT to ControlButtonConfig(0.64f, 0.58f, 0.82f, 0.82f),
-    ControlButtonId.PAUSE to ControlButtonConfig(0.95f, 0.11f, 0.85f, 0.85f)
+    // RIGHT SIDE: Movement Joystick + Jump + Interact
+    ControlButtonId.JOYSTICK to ControlButtonConfig(0.86f, 0.72f, 1.04f, 0.88f),
+    ControlButtonId.JUMP to ControlButtonConfig(0.71f, 0.77f, 0.98f, 0.88f),
+    ControlButtonId.INTERACT to ControlButtonConfig(0.72f, 0.55f, 0.84f, 0.84f),
+    // LEFT SIDE: 2D Jetpack Flight Joystick + Fire + Switch Weapon + Grappling Hook
+    ControlButtonId.FLY to ControlButtonConfig(0.14f, 0.72f, 1.04f, 0.88f),
+    ControlButtonId.FIRE to ControlButtonConfig(0.29f, 0.77f, 1.06f, 0.92f),
+    ControlButtonId.SWITCH_WEAPON to ControlButtonConfig(0.28f, 0.55f, 0.86f, 0.85f),
+    ControlButtonId.USE_GEAR to ControlButtonConfig(0.14f, 0.43f, 0.86f, 0.85f),
+    // Pause is docked inside the top HUD bar, kept here only for editor compatibility
+    ControlButtonId.PAUSE to ControlButtonConfig(0.95f, 0.10f, 0.85f, 0.92f)
 )
