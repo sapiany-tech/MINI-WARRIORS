@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -10,6 +11,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,16 +22,22 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Backpack
 import androidx.compose.material.icons.filled.Bolt
@@ -71,13 +79,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -521,161 +530,254 @@ fun PlayerIdentityDialog(
     onDismiss: () -> Unit
 ) {
     val lang = profile.language
-    var name by remember(profile.nickname) {
+    val keyboard = LocalSoftwareKeyboardController.current
+    var name by remember {
         mutableStateOf(if (profile.hasEnteredName) profile.nickname else "")
     }
-    var selectedSymbol by remember(profile.playerBadgeSymbol) { mutableStateOf(profile.playerBadgeSymbol) }
-    var selectedColor by remember(profile.playerBadgeColorHex) { mutableLongStateOf(profile.playerBadgeColorHex) }
+    var selectedSymbol by remember { mutableStateOf(profile.playerBadgeSymbol) }
+    var selectedColor by remember { mutableLongStateOf(profile.playerBadgeColorHex) }
 
-    Dialog(onDismissRequest = { if (canDismiss) onDismiss() }) {
+    val confirmAndSave = {
+        keyboard?.hide()
+        val finalName = name.trim().ifBlank { tr(lang, "البطل", "Hero") }
+        onSave(finalName, selectedSymbol, selectedColor)
+    }
+
+    // Intercept Back press cleanly while overlay is open
+    BackHandler {
+        if (canDismiss) {
+            keyboard?.hide()
+            onDismiss()
+        }
+    }
+
+    // In-window fullscreen modal overlay: avoids Android Dialog clipping in landscape on One UI / phones
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xC9070F1E))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = {
+                    if (canDismiss) {
+                        keyboard?.hide()
+                        onDismiss()
+                    }
+                }
+            )
+            .imePadding()
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        contentAlignment = Alignment.Center
+    ) {
         Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(24.dp))
+                .fillMaxWidth(0.94f)
+                .widthIn(max = 680.dp)
+                .clip(RoundedCornerShape(22.dp))
                 .background(MwNavyCard)
-                .border(2.dp, Color(selectedColor), RoundedCornerShape(24.dp))
-                .padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+                .border(2.dp, Color(selectedColor), RoundedCornerShape(22.dp))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {}
+                )
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Text(
-                text = tr(lang, "اختر اسمك ورمزك المميز!", "Pick Your Name & Badge!"),
-                color = MwGold,
-                fontSize = 18.sp,
-                fontWeight = FontWeight.ExtraBold,
-                textAlign = TextAlign.Center
-            )
-
-            // Live character badge preview pill
-            Surface(
-                shape = RoundedCornerShape(50.dp),
-                color = MwNavyDeep,
-                border = androidx.compose.foundation.BorderStroke(2.dp, Color(selectedColor))
-            ) {
+                // Header: always visible at top
                 Row(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(selectedSymbol, fontSize = 20.sp)
                     Text(
-                        text = name.trim().ifBlank { tr(lang, "البطل", "Hero") },
-                        color = Color.White,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.ExtraBold
+                        text = tr(lang, "اختر اسمك ورمزك المميز!", "Pick Your Name & Badge!"),
+                        color = MwGold,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
                     )
-                }
-            }
-
-            OutlinedTextField(
-                value = name,
-                onValueChange = { if (it.length <= 16) name = it },
-                label = { Text(tr(lang, "اكتب اسمك هنا (مثال: أحمد)", "Your name (e.g. Ali)")) },
-                singleLine = true,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("identity_name_input")
-            )
-
-            Text(
-                text = tr(lang, "اختر رمزك", "Choose Symbol"),
-                color = Color(0xFFCBD5E1),
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.fillMaxWidth()
-            )
-            LazyRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                items(playerBadgeSymbols) { sym ->
-                    val active = sym == selectedSymbol
+                    Spacer(Modifier.width(8.dp))
                     Surface(
-                        onClick = { selectedSymbol = sym },
-                        shape = CircleShape,
-                        color = if (active) Color(selectedColor).copy(alpha = 0.28f) else MwNavyDeep,
-                        border = androidx.compose.foundation.BorderStroke(
-                            if (active) 2.5.dp else 1.dp,
-                            if (active) Color(selectedColor) else MwNavyCardBorder
-                        ),
-                        modifier = Modifier.size(48.dp)
+                        shape = RoundedCornerShape(50.dp),
+                        color = MwNavyDeep,
+                        border = androidx.compose.foundation.BorderStroke(2.dp, Color(selectedColor))
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Text(sym, fontSize = 20.sp)
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(selectedSymbol, fontSize = 17.sp)
+                            Text(
+                                text = name.trim().ifBlank { tr(lang, "البطل", "Hero") },
+                                color = Color.White,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
                 }
-            }
 
-            Text(
-                text = tr(lang, "اختر لونك", "Choose Color"),
-                color = Color(0xFFCBD5E1),
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.fillMaxWidth()
-            )
-            LazyRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                items(playerBadgeColors) { hex ->
-                    val active = hex == selectedColor
-                    Surface(
-                        onClick = { selectedColor = hex },
-                        shape = CircleShape,
-                        color = Color(hex),
-                        border = androidx.compose.foundation.BorderStroke(
-                            if (active) 3.dp else 1.dp,
-                            if (active) Color.White else Color.Transparent
-                        ),
-                        modifier = Modifier.size(48.dp)
+                // Compact landscape 2-column body (scrollable if screen is tiny or keyboard is tall)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        verticalAlignment = Alignment.Top
                     ) {
-                        if (active) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Filled.Check,
-                                    contentDescription = "Selected",
-                                    tint = MwNavyDeep,
-                                    modifier = Modifier.size(22.dp)
-                                )
+                        // Left column: Name input
+                        Column(
+                            modifier = Modifier.weight(0.42f),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = tr(lang, "اسمك في اللعبة", "Player Name"),
+                                color = Color(0xFFCBD5E1),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            OutlinedTextField(
+                                value = name,
+                                onValueChange = { if (it.length <= 16) name = it },
+                                placeholder = { Text(tr(lang, "مثال: أحمد", "e.g. Ali")) },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                                keyboardActions = KeyboardActions(onDone = { confirmAndSave() }),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("identity_name_input")
+                            )
+                            Text(
+                                text = tr(lang, "يظهر فوق شخصيتك وأمام أصدقائك", "Shown above your hero & to friends"),
+                                color = Color(0xFF94A3B8),
+                                fontSize = 10.sp
+                            )
+                        }
+
+                        // Right column: Symbol & Color rows
+                        Column(
+                            modifier = Modifier.weight(0.58f),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = tr(lang, "اختر رمزك", "Choose Symbol"),
+                                color = Color(0xFFCBD5E1),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            LazyRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                items(playerBadgeSymbols) { sym ->
+                                    val active = sym == selectedSymbol
+                                    Surface(
+                                        onClick = { selectedSymbol = sym },
+                                        shape = CircleShape,
+                                        color = if (active) Color(selectedColor).copy(alpha = 0.28f) else MwNavyDeep,
+                                        border = androidx.compose.foundation.BorderStroke(
+                                            if (active) 2.5.dp else 1.dp,
+                                            if (active) Color(selectedColor) else MwNavyCardBorder
+                                        ),
+                                        modifier = Modifier.size(48.dp)
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Text(sym, fontSize = 20.sp)
+                                        }
+                                    }
+                                }
+                            }
+
+                            Text(
+                                text = tr(lang, "اختر لونك", "Choose Color"),
+                                color = Color(0xFFCBD5E1),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            LazyRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                items(playerBadgeColors) { hex ->
+                                    val active = hex == selectedColor
+                                    Surface(
+                                        onClick = { selectedColor = hex },
+                                        shape = CircleShape,
+                                        color = Color(hex),
+                                        border = androidx.compose.foundation.BorderStroke(
+                                            if (active) 3.dp else 1.dp,
+                                            if (active) Color.White else Color.Transparent
+                                        ),
+                                        modifier = Modifier.size(48.dp)
+                                    ) {
+                                        if (active) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Icon(
+                                                    imageVector = Icons.Filled.Check,
+                                                    contentDescription = "Selected",
+                                                    tint = MwNavyDeep,
+                                                    modifier = Modifier.size(22.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
                 }
-            }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (canDismiss) {
-                    TextButton(
-                        onClick = onDismiss,
-                        modifier = Modifier.height(48.dp)
-                    ) {
-                        Text(tr(lang, "إلغاء", "Cancel"), color = Color(0xFFCBD5E1))
-                    }
-                }
-                Button(
-                    onClick = {
-                        val finalName = name.trim().ifBlank { tr(lang, "البطل", "Hero") }
-                        onSave(finalName, selectedSymbol, selectedColor)
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = MwEmerald, contentColor = MwNavyDeep),
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(50.dp)
-                        .testTag("identity_save_button")
+                // Pinned Footer: ALWAYS visible on screen (even with keyboard open!)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = tr(lang, "حفظ والبدء", "Save & Play"),
-                        fontWeight = FontWeight.ExtraBold,
-                        fontSize = 15.sp
-                    )
+                    if (canDismiss) {
+                        TextButton(
+                            onClick = {
+                                keyboard?.hide()
+                                onDismiss()
+                            },
+                            modifier = Modifier.height(48.dp)
+                        ) {
+                            Text(tr(lang, "إلغاء", "Cancel"), color = Color(0xFFCBD5E1), fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    Button(
+                        onClick = confirmAndSave,
+                        colors = ButtonDefaults.buttonColors(containerColor = MwEmerald, contentColor = MwNavyDeep),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(50.dp)
+                            .testTag("identity_save_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Check,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = tr(lang, "تأكيد وحفظ والبدء", "Confirm & Play"),
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 15.sp
+                        )
+                    }
                 }
             }
         }
-    }
 }
