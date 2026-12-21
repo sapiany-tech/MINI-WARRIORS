@@ -146,14 +146,14 @@ fun SettingsScreen(
             verticalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier.fillMaxSize()
         ) {
-            // Prominent Secret Code Card for Unlimited MW Coins & Developer Console ("010203")
+            // Private Code Card for Unlimited Coins & Developer Console (code intentionally NOT displayed!)
             item {
-                SettingsCard(tr(lang, "الرمز السري للعملات غير المحدودة", "Secret Code — Unlimited Coins")) {
+                SettingsCard(tr(lang, "الرمز السري", "Secret Code")) {
                     Text(
                         if (profile.unlimitedCoins) {
-                            tr(lang, "الحالة: مفعّل — لديك عملات MW غير محدودة (∞)!", "Status: Active — Unlimited MW Coins (∞) enabled!")
+                            tr(lang, "الحالة: مفعّل — عملات MW غير محدودة (∞)!", "Status: Active — Unlimited MW Coins (∞)!")
                         } else {
-                            tr(lang, "اضغط أدناه وأدخل الرمز السري (010203) لفتح عملات MW غير المحدودة ووحدة المطور.", "Tap below and enter the secret code (010203) to unlock unlimited MW Coins & dev tools.")
+                            tr(lang, "اضغط أدناه لإدخال الرمز الخاص بك.", "Tap below to enter your private code.")
                         },
                         color = if (profile.unlimitedCoins) MwEmerald else Color(0xFFCBD5E1),
                         fontSize = 12.sp,
@@ -170,8 +170,8 @@ fun SettingsScreen(
                         Icon(Icons.Filled.Key, contentDescription = null)
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            if (profile.unlimitedCoins) tr(lang, "فتح وحدة المطور (العملات ∞ مفعّلة)", "Open Developer Console (∞ Active)")
-                            else tr(lang, "إدخال الرمز السري (010203)", "Enter Secret Code (010203)"),
+                            if (profile.unlimitedCoins) tr(lang, "فتح لوحة التحكم (∞)", "Open Panel (∞)")
+                            else tr(lang, "إدخال الرمز", "Enter Code"),
                             fontWeight = FontWeight.ExtraBold
                         )
                     }
@@ -403,8 +403,8 @@ fun DeveloperConsoleScreen(
                     Text(
                         tr(
                             lang,
-                            "تنويه أمني صريح: الرمز (010203) محفوظ كنص String داخل التطبيق للحفاظ على الصفر الأول، لكن أي رمز داخل ملف APK قابل للاستخراج الهندسي ولا يمثّل حماية أمنية حقيقية.",
-                            "Security Note: Code \"010203\" is preserved as a String to retain its leading zero, but any code embedded in an APK can be inspected and is not strong security."
+                            "لوحة أدوات الاختبار والتحكم الخاصة.",
+                            "Private testing & developer tools panel."
                         ),
                         color = Color(0xFFCBD5E1), fontSize = 11.sp
                     )

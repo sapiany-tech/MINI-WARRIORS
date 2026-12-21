@@ -279,7 +279,7 @@ fun DevPinDialog(
         containerColor = MwNavyCard,
         title = {
             Text(
-                tr(lang, "رمز وحدة المطور", "Developer Console Code"),
+                tr(lang, "إدخال الرمز", "Enter Code"),
                 color = Color.White,
                 fontWeight = FontWeight.Bold
             )
@@ -289,8 +289,8 @@ fun DevPinDialog(
                 Text(
                     tr(
                         lang,
-                        "أدخل الرمز السري لفتح أدوات الاختبار (يُعالج كنص String للحفاظ على الصفر الأول).",
-                        "Enter code to open testing tools (handled as String to preserve leading zero)."
+                        "أدخل الرمز في المربع أدناه.",
+                        "Enter your code below."
                     ),
                     color = Color(0xFFCBD5E1),
                     fontSize = 12.sp
